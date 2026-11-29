@@ -153,14 +153,23 @@ func build(s: Dictionary) -> void:
 	# cappuccio di stoffa: avvolge la testa e ricade su spalle e mantello
 	var hood := MeshInstance3D.new()
 	hood.mesh = Shapes.hood(0.3, 0.2, 0.42)
-	hood.material_override = _toon(s.cloak)
+	var hm := _toon(s.cloak.lightened(0.04))
+	hm.set_shader_parameter("tex", _hood_tex(s))
+	hm.set_shader_parameter("use_tex", 1.0)
+	hood.material_override = hm
 	hood.position = Vector3(0, 0.27, 0.06)
 	head.add_child(hood)
+	# cucitura impunturata al centro (puntini chiari) e fascia di luce sul bordo basso
+	for j in 7:
+		var a4 := -0.2 + j * 0.27
+		_ball(head, 0.016, Vector3(0, 0.27 + sin(a4) * 0.31, 0.06 + cos(a4) * 0.31), s.trim.lightened(0.2), Vector3.ONE, 6)
+
 	# ciuffi di capelli che spuntano ai lati
 	for k in [-1, 1]:
 		_ball(head, 0.07, Vector3(k * 0.24, 0.13, -0.1), s.hair, Vector3(0.7, 1.2, 0.8), 10)
-	_ball(head, 0.268, Vector3(0, 0.24, -0.045), face_c, Vector3.ONE, 22)                   # viso
-	_ball(head, 0.21, Vector3(0, 0.39, -0.12), s.hair, Vector3(1.15, 0.5, 0.8), 16)         # frangia
+	var face := _ball(head, 0.268, Vector3(0, 0.24, -0.045), face_c, Vector3.ONE, 22)        # viso
+	(face.material_override as ShaderMaterial).set_shader_parameter("rim", 0.0)
+	_ball(head, 0.21, Vector3(0, 0.42, -0.11), s.hair, Vector3(1.15, 0.42, 0.8), 16)        # frangia
 	_ball(head, 0.07, Vector3(-0.14, 0.33, -0.2), s.hair, Vector3(0.9, 0.9, 0.7), 10)
 	_ball(head, 0.07, Vector3(0.12, 0.34, -0.21), s.hair, Vector3(0.9, 0.9, 0.7), 10)
 	# bordo del cappuccio attorno al viso
@@ -178,7 +187,7 @@ func build(s: Dictionary) -> void:
 	head.add_child(rim)
 	# occhioni con il riflesso, guance rosa
 	for k in [-1, 1]:
-		var e := _pivot(head, Vector3(k * 0.095, 0.21, -0.285))
+		var e := _pivot(head, Vector3(k * 0.095, 0.22, -0.283))
 		_ball(e, 0.048, Vector3.ZERO, Color("2a2f45"), Vector3(0.85, 1.25, 0.45), 12)
 		_ball(e, 0.017, Vector3(k * -0.012, 0.022, -0.02), Color.WHITE, Vector3.ONE, 8, 1.0)
 		_ball(e, 0.009, Vector3(k * 0.012, -0.02, -0.02), Color("bfe0ff"), Vector3.ONE, 6, 1.0)
@@ -363,6 +372,20 @@ func _ring(c: Color, r: float) -> void:
 	crown.add_child(t2)
 
 
+func _hood_tex(s: Dictionary) -> Texture2D:
+	# 32x16: motivo leggero di foglioline più chiare/scure sul cappuccio (moltiplica il colore)
+	var im := Image.create(32, 16, false, Image.FORMAT_RGBA8)
+	for y in 16:
+		for x in 32:
+			var v := 1.0
+			if (x + y * 2) % 9 == 0 and y % 4 == 1:
+				v = 0.86
+			if (x * 3 + y) % 13 == 0 and y % 5 == 3:
+				v = 0.92
+			im.set_pixel(x, y, Color(v, v, v))
+	return ImageTexture.create_from_image(im)
+
+
 func _cloak_mesh() -> ArrayMesh:
 	# mantello: stretto alle spalle, largo e tondo in basso, curvo attorno al corpo
 	var st := SurfaceTool.new()
@@ -375,8 +398,8 @@ func _cloak_mesh() -> ArrayMesh:
 		var row := []
 		for i in nx + 1:
 			var u := float(i) / nx
-			var a := (u - 0.5) * lerpf(2.4, 3.0, v)
-			var r := lerpf(0.21, 0.37, v)
+			var a := (u - 0.5) * lerpf(2.6, 3.5, v)
+			var r := lerpf(0.23, 0.42, v)
 			var x := sin(a) * r
 			var z := cos(a) * r * 0.75 - 0.08
 			var y := -v * 0.44

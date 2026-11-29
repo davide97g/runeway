@@ -335,11 +335,11 @@ func _place_camera_title(delta: float, instant: bool) -> void:
 	var target: Vector3
 	var look: Vector3
 	if close:
-		target = hp + Vector3(0.75 + a, 1.15, -2.9)
-		look = hp + Vector3(0.95, 0.85, 0.0)
+		target = hp + Vector3(0.75 + a, 0.85, -2.9)
+		look = hp + Vector3(0.95, 0.75, 0.0)
 	else:
-		target = hp + Vector3(1.6 + a * 4.0, 1.7, -5.2)
-		look = hp + Vector3(2.4, 1.55, 0.0)
+		target = hp + Vector3(1.6 + a * 4.0, 1.05, -5.2)
+		look = hp + Vector3(2.4, 1.45, 0.0)
 	if instant:
 		cam.global_position = target
 	else:
@@ -716,7 +716,7 @@ func _camera(delta: float, seg: Dictionary, p: Vector3) -> void:
 	var want := base - fwd * back + Vector3(0, up, 0)
 	cam.global_position = cam.global_position.lerp(want, minf(1.0, delta * (9.0 + speed * 0.6)))
 	cam.look_at(base + fwd * 9.0 + Vector3(0, 0.45, 0))
-	var fov_t := 60.0 + (18.0 if powers.has("iper") else 0.0) + clampf((speed - 10.0) * 0.4, 0.0, 5.0)
+	var fov_t := 60.0 + (9.0 if powers.has("iper") else 0.0) + clampf((speed - 10.0) * 0.4, 0.0, 5.0)
 	cam.fov = lerpf(cam.fov, fov_t, minf(1.0, delta * 4.0))
 	_shake(delta)
 

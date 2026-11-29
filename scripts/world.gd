@@ -153,6 +153,8 @@ func _apply() -> void:
 	floor_mat.set_shader_parameter("c3", look.f3)
 	floor_mat.set_shader_parameter("use_tex", look.ftex)
 	floor_mat.set_shader_parameter("speed", 0.5 if target != 2 else 1.0)
+	floor_mat.set_shader_parameter("deep", Color(0.1, 0.32, 0.42, 1.0) if target == 2 and blend > 0.5 or cur == 2 and blend < 0.5 else Color(0, 0, 0, 0))
+	floor_mat.set_shader_parameter("shimmer", 0.9 if (target == 2 or target == 1 or target == 3) else 0.3)
 	(air.material_override as ShaderMaterial).set_shader_parameter("tint", look.air)
 
 
