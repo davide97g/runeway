@@ -398,9 +398,12 @@ func bump() -> void:
 
 
 func _spring(x: float, v: float, target: float, k: float, damp: float, dt: float) -> Vector2:
-	var a := (target - x) * k - v * damp
-	v += a * dt
-	x += v * dt
+	# semi-implicito a passi piccoli: stabile anche a tempo accelerato (prove senza finestra)
+	var n := maxi(1, ceili(dt / 0.008))
+	var h := dt / n
+	for i in n:
+		v += ((target - x) * k - v * damp) * h
+		x += v * h
 	return Vector2(x, v)
 
 
