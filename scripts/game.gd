@@ -735,7 +735,7 @@ func _place_wraith(delta: float) -> void:
 	# di lato e un po' più basso quando è vicino: si vede alle spalle senza coprire l'eroe
 	var side := -1.0 if x > 0.5 else 1.0
 	var near := clampf(1.0 - (chase_gap - CHASE_NEAR) / 6.0, 0.0, 1.0) if alive else 0.3
-	var p := track.pos(sg, ss, x + side * 1.05 * near, 0.2 - 0.25 * near + sin(run_time * 3.0) * 0.08)
+	var p := track.pos(sg, ss, x + side * 1.6 * near, 0.2 - 0.25 * near + sin(run_time * 3.0) * 0.08)
 	wraith.position = wraith.position.lerp(p, minf(1.0, delta * 10.0)) if wraith.position.distance_to(p) < 6.0 else p
 	wraith.rotation.y = lerp_angle(wraith.rotation.y, atan2(-sg.d.x, -sg.d.z), minf(1.0, delta * 6.0))
 	wraith.visible = chase_gap < CHASE_FAR - 1.0 or not alive

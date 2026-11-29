@@ -13,8 +13,27 @@ PAL = Image.open("assets/palette.png").convert("RGB")
 PALC = np.array(PAL).reshape(-1, 3).astype(np.float32)
 
 TEX = {"tex_stone": 64, "tex_wall": 64, "tex_cliff": 64, "tex_cave": 64, "tex_planks": 64, "tex_leaves": 64}
-CARDS = {"card_ruin": 160, "card_island": 96, "card_tree": 128, "card_bush": 48, "card_pine": 96, "card_spire": 192,
-         "card_statue": 128, "card_crystals": 72, "card_mushrooms": 64, "card_bigisland": 192}
+# altezza massima in pixel; se la griglia nativa del disegno è più piccola si usa quella (pixel veri, niente sfocato)
+CARDS = {"card_ruin": 224, "card_island": 128, "card_tree": 224, "card_bush": 72, "card_pine": 160, "card_spire": 256,
+         "card_statue": 192, "card_crystals": 112, "card_mushrooms": 96, "card_bigisland": 256, "card_ferns": 80,
+         "card_flowers": 72, "card_lilypads": 48}
+
+
+def native_block(im):
+    """Lato del 'pixel' del disegno di Codex: mediana delle corse di colore uguale lungo le righe."""
+    a = np.array(im.convert("RGB")).astype(np.int32)
+    runs = []
+    for y in range(0, a.shape[0], max(1, a.shape[0] // 64)):
+        row = a[y]
+        d = np.abs(np.diff(row, axis=0)).sum(1) > 24
+        idx = np.flatnonzero(d)
+        if len(idx) > 2:
+            runs += list(np.diff(idx))
+    if not runs:
+        return 1
+    r = np.array(runs)
+    r = r[(r >= 2) & (r <= 24)]
+    return int(np.median(r)) if len(r) else 1
 PANOS = ["pano_forest", "pano_mountain", "pano_cave", "pano_sky"]
 
 

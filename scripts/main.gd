@@ -35,9 +35,9 @@ func _ready() -> void:
 	add_child(world_vp)
 	game = Game.new()
 	world_vp.add_child(game)
-	# personaggi a 960x540 sullo stesso mondo, con la loro camera che copia quella del gioco
+	# personaggi a 480x270 (pixel come il mondo) sullo stesso mondo, con la loro camera che copia quella del gioco
 	chars_vp = SubViewport.new()
-	chars_vp.size = Vector2i(960, 540)
+	chars_vp.size = Vector2i(480, 270)
 	chars_vp.transparent_bg = true
 	chars_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(chars_vp)
@@ -69,6 +69,8 @@ func _ready() -> void:
 	chars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chars_mat = ShaderMaterial.new()
 	chars_mat.shader = preload("res://shaders/chars.gdshader")
+	chars_mat.set_shader_parameter("palette", pal)
+	chars_mat.set_shader_parameter("pal_size", pal.get_width())
 	chars.material = chars_mat
 	add_child(chars)
 	ui = Ui.new()

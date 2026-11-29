@@ -20,6 +20,7 @@ uniform float lift = 0.0;      // salto: il mantello va su
 uniform vec3 back_dir = vec3(0.0, 0.0, 1.0); // in spazio locale
 uniform float freq = 7.0;
 uniform float outline = 0.0;
+uniform vec4 lining : source_color = vec4(0.0);  // fodera (lato interno), alfa 0 = stessa stoffa
 uniform vec4 outline_col : source_color = vec4(0.16, 0.2, 0.24, 1.0);
 
 varying float vdist;
@@ -42,6 +43,7 @@ void fragment() {
 	vec4 c = texture(tex, UV) * tint;
 	if (c.a < 0.5) discard;
 	vec3 col = c.rgb * (FRONT_FACING ? 1.0 : 0.8) * (shade > 0.9 ? 1.0 : 0.9) * ambient.rgb;
+	if (!FRONT_FACING && lining.a > 0.0) col = lining.rgb * (shade > 0.9 ? 1.0 : 0.88) * ambient.rgb;
 	float ld = length(wpos - light_pos);
 	float g = clamp(1.0 - ld / light_rad, 0.0, 1.0);
 	col += c.rgb * light_col.rgb * g * g;

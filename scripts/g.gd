@@ -46,7 +46,7 @@ const SKINS := [
 	{"id": "apprendista", "name": "Apprendista", "cost": 0, "desc": "Il mantello verde acqua di chi parte per la prima volta.",
 		"cloak": Color("5d8b85"), "trim": Color("bacb81"), "tunic": Color("7a9e8f"), "legs": Color("4f6a64"),
 		"boots": Color("7b5a40"), "wood": Color("8a6646"), "crystal": Color("8ec8ff"), "trail": Color("aee0ff"),
-		"flower": Color("7890eb"), "crown": "fiori", "hair": Color("3d4a44")},
+		"flower": Color("7890eb"), "crown": "fiori", "hair": Color("7a5440"), "scarf": Color("f59ab8")},
 	{"id": "ramingo", "name": "Ramingo d'autunno", "cost": 600, "desc": "Foglie rosse e ambra, passo leggero.",
 		"cloak": Color("b0623a"), "trim": Color("f0c878"), "tunic": Color("7a5a3c"), "legs": Color("5a4a38"),
 		"boots": Color("6a4430"), "wood": Color("6e4a30"), "crystal": Color("ffc86e"), "trail": Color("ffd890"),

@@ -97,7 +97,7 @@ func _ready() -> void:
 		arms.append(arm)
 	# foschia viola che lascia dietro
 	mist = CPUParticles3D.new()
-	mist.amount = 20
+	mist.amount = 12
 	mist.lifetime = 1.0
 	mist.local_coords = false
 	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
@@ -111,8 +111,8 @@ func _ready() -> void:
 	curve.add_point(Vector2(1, 0))
 	mist.scale_amount_curve = curve
 	var pm := SphereMesh.new()
-	pm.radius = 0.08
-	pm.height = 0.16
+	pm.radius = 0.035
+	pm.height = 0.07
 	pm.radial_segments = 6
 	pm.rings = 3
 	mist.mesh = pm

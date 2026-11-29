@@ -27,6 +27,10 @@ var cloak_mat: ShaderMaterial
 var eyes: Array = []
 var tail: Node3D
 var sparkle: CPUParticles3D
+var scarf: Array = []     # due nastri della sciarpa
+var satchel: Node3D
+var swing := Vector2.ZERO  # molla di sciarpa e borsa
+var swing_v := Vector2.ZERO
 
 var state := "idle"
 var t_state := 0.0
@@ -104,6 +108,7 @@ func build(s: Dictionary) -> void:
 		remove_child(c)
 		c.queue_free()
 	eyes.clear()
+	scarf.clear()
 	pose.clear()
 	root = _pivot(self, Vector3.ZERO)
 	# gambe corte con stivaletti tondi
@@ -117,7 +122,10 @@ func build(s: Dictionary) -> void:
 	body = _pivot(root, Vector3(0, 0.36, 0))
 	_ball(body, 0.21, Vector3(0, 0.2, 0), s.tunic, Vector3(1.0, 1.12, 0.9))
 	_ball(body, 0.2, Vector3(0, 0.1, 0), s.boots.darkened(0.15), Vector3(1.08, 0.18, 0.98))
-	_ball(body, 0.09, Vector3(-0.21, 0.06, 0.03), Color("9a6a44"), Vector3(0.7, 0.9, 1.1))
+	satchel = _pivot(body, Vector3(-0.25, 0.2, 0.12))
+	_ball(satchel, 0.1, Vector3(-0.04, -0.12, 0.03), Color("9a6a44"), Vector3(0.75, 0.95, 1.15))
+	_ball(satchel, 0.07, Vector3(-0.05, -0.07, 0.03), Color("b5835a"), Vector3(0.8, 0.45, 1.2))
+	_ball(satchel, 0.02, Vector3(-0.12, -0.08, -0.03), Color("ffe680"), Vector3.ONE, 8, 0.4)
 	var strap := MeshInstance3D.new()
 	var tm := TorusMesh.new()
 	tm.inner_radius = 0.2
@@ -170,10 +178,30 @@ func build(s: Dictionary) -> void:
 		_ball(head, 0.045, Vector3(k * 0.165, 0.13, -0.24), Color("ff9fb2"), Vector3(1.2, 0.6, 0.4), 10, 0.3)
 	_ball(head, 0.012, Vector3(0, 0.12, -0.31), Color("e08a8a"), Vector3(1.6, 0.8, 0.6), 8)  # boccuccia
 	# punta del cappuccio che ciondola
-	hood_tip = _pivot(head, Vector3(0, 0.46, 0.22))
-	var tipm := _ball(hood_tip, 0.09, Vector3(0, 0.03, 0.09), s.cloak, Vector3(0.75, 0.75, 1.9), 14)
-	tipm.rotation.x = -0.5
-	_ball(hood_tip, 0.032, Vector3(0, 0.1, 0.24), s.trim, Vector3.ONE, 10)
+	_ball(head, 0.06, Vector3(0, 0.3, 0.31), s.cloak.darkened(0.12), Vector3(0.45, 3.2, 0.5), 10)  # cucitura
+	_ball(body, 0.2, Vector3(0, 0.43, 0.03), s.cloak.lightened(0.1), Vector3(1.25, 0.35, 1.1), 16)  # colletto
+	hood_tip = _pivot(head, Vector3(0, 0.44, 0.2))
+	var cone := MeshInstance3D.new()
+	var cm2 := CylinderMesh.new()
+	cm2.top_radius = 0.0
+	cm2.bottom_radius = 0.13
+	cm2.height = 0.42
+	cm2.radial_segments = 14
+	cm2.rings = 3
+	cone.mesh = cm2
+	cone.material_override = _toon(s.cloak)
+	cone.position = Vector3(0, 0.15, 0.1)
+	cone.rotation.x = 0.55  # punta in su e indietro: si vede da dietro sopra la testa
+	hood_tip.add_child(cone)
+	_ball(hood_tip, 0.05, Vector3(0, 0.33, 0.21), s.trim, Vector3.ONE, 10)  # pompon
+	# sciarpa: due nastri che svolazzano dietro il collo
+	for k in [-1, 1]:
+		var scol: Color = s.get("scarf", s.trim)
+		var sc := _pivot(body, Vector3(k * 0.08, 0.44, 0.27))
+		_ball(sc, 0.065, Vector3(0, -0.1, 0.03), scol, Vector3(0.8, 1.8, 0.45), 12)
+		_ball(sc, 0.06, Vector3(0, -0.25, 0.05), scol.darkened(0.08), Vector3(0.75, 1.6, 0.4), 12)
+		_ball(sc, 0.035, Vector3(0, -0.36, 0.06), scol.lightened(0.3), Vector3(1.3, 0.8, 0.6), 8)
+		scarf.append(sc)
 	# corona
 	crown = _pivot(head, Vector3(0, 0.4, 0.05))
 	_accessory(s)
@@ -230,6 +258,7 @@ func build(s: Dictionary) -> void:
 	cloak_mat.set_shader_parameter("tex", _cloak_tex(s))
 	cloak_mat.set_shader_parameter("back_dir", Vector3(0, 0.2, 1.0))
 	cloak_mat.set_shader_parameter("freq", 8.0)
+	cloak_mat.set_shader_parameter("lining", s.trim.lerp(Color("fff6e8"), 0.5))
 	cloak.material_override = cloak_mat
 	cloak.position = Vector3(0, 0.4, 0.13)
 	body.add_child(cloak)
@@ -253,6 +282,12 @@ func _set_layer(n: Node) -> void:
 
 func _flower(parent: Node3D, p: Vector3, c: Color, centre: Color, size := 1.0) -> void:
 	var f := _pivot(parent, p)
+	# la corolla guarda in fuori (e un po' in su): da dietro si vedono i petali
+	var out := Vector3(p.x, 0.0, p.z).normalized()
+	if out.length() > 0.1:
+		var up := (out + Vector3(0, 0.8, 0)).normalized()
+		var side := up.cross(Vector3(0, 1, 0)).normalized()
+		f.basis = Basis(side, up, side.cross(up)).orthonormalized()
 	for k in 5:
 		var a := TAU * k / 5.0
 		_ball(f, 0.032 * size, Vector3(cos(a) * 0.035, 0.0, sin(a) * 0.035) * size, c, Vector3(1, 0.6, 1), 8)
@@ -262,12 +297,14 @@ func _flower(parent: Node3D, p: Vector3, c: Color, centre: Color, size := 1.0) -
 func _accessory(s: Dictionary) -> void:
 	match s.crown:
 		"fiori":
-			for k in 7:
-				var a := TAU * k / 7.0 + 0.3
-				var p := Vector3(cos(a) * 0.255, sin(a * 3.0) * 0.015, sin(a) * 0.255 * 0.95)
-				var col: Color = s.flower if k % 2 == 0 else s.flower.lightened(0.5)
-				_flower(crown, p, col, Color("ffe08a"), 1.7 if k % 2 == 0 else 1.35)
-				_ball(crown, 0.045, p + Vector3(0.04, -0.03, 0.03), Color("7fc46a"), Vector3(1.5, 0.5, 0.9), 8)
+			var cols: Array = [s.flower, Color("ffaac8"), Color("fff6e8"), s.flower, Color("ffe680"), Color("ffaac8"), Color("fff6e8"), s.flower]
+			for k in 8:
+				var a := TAU * k / 8.0 + 0.2
+				var p := Vector3(cos(a) * 0.27, sin(a * 3.0) * 0.015 + 0.01, sin(a) * 0.27 * 0.95)
+				_ball(crown, 0.05, p + Vector3(0.0, -0.035, 0.0), Color("6fbf5a"), Vector3(1.6, 0.5, 1.0), 8)
+				_flower(crown, p, cols[k], Color("ffd060") if cols[k] != Color("ffe680") else Color("ff9a60"), 2.0 if k % 2 == 0 else 1.6)
+				var a2 := a + TAU / 16.0
+				_ball(crown, 0.022, Vector3(cos(a2) * 0.28, 0.03, sin(a2) * 0.27), Color("fff6e8") if k % 2 else Color("ffe680"), Vector3.ONE, 6, 0.3)
 		"foglie":
 			for k in 8:
 				var a := TAU * k / 8.0
@@ -340,11 +377,11 @@ func _cloak_mesh() -> ArrayMesh:
 		var row := []
 		for i in nx + 1:
 			var u := float(i) / nx
-			var a := (u - 0.5) * lerpf(2.2, 2.6, v)
-			var r := lerpf(0.2, 0.3, v)
+			var a := (u - 0.5) * lerpf(2.4, 3.0, v)
+			var r := lerpf(0.21, 0.37, v)
 			var x := sin(a) * r
-			var z := cos(a) * r * 0.7 - 0.06
-			var y := -v * 0.5
+			var z := cos(a) * r * 0.75 - 0.08
+			var y := -v * 0.44
 			row.append([Vector3(x, y, z), Vector2(u, v), Vector3(sin(a), 0, cos(a))])
 		verts.append(row)
 	for j in ny:
@@ -365,11 +402,12 @@ func _cloak_tex(s: Dictionary) -> Texture2D:
 	for y in h:
 		for x in w:
 			var c := base
-			var fold := sin(x * 0.42 + 0.6) * 0.5 + 0.5
-			if fold < 0.18:
-				c = base.darkened(0.1)
-			elif fold > 0.9:
-				c = base.lightened(0.07)
+			# tre toni: pieghe scure, tinta, luce sulle creste
+			var fold := sin(x * 0.55 + 0.6 + y * 0.05) * 0.5 + 0.5
+			if fold < 0.25:
+				c = base.darkened(0.16)
+			elif fold > 0.82:
+				c = base.lightened(0.12)
 			if y > h - 9 and y < h - 5 and (x % 4 == 1 or (x + y) % 4 == 0):
 				c = s.trim
 			if y > 6 and y < h - 11 and ((x * 7 + y * 5) % 41 == 0):
@@ -531,7 +569,7 @@ func animate(delta: float, st: String, speed: float, turn_lean: float, air_t: fl
 	var hx := _spring(head_lag.x, head_lag_v.x, head_t, 120.0, 11.0, delta)
 	head_lag.x = hx.x
 	head_lag_v.x = hx.y
-	var tx := _spring(tip.x, tip_v.x, 0.1 + clampf(speed * 0.05, 0.0, 1.0) * 0.5 - by * 3.0, 60.0, 5.0, delta)
+	var tx := _spring(tip.x, tip_v.x, clampf(speed * 0.05, 0.0, 1.0) * 0.55 - by * 3.0, 60.0, 5.0, delta)
 	tip.x = tx.x
 	tip_v.x = tx.y - clampf(vy, -20.0, 20.0) * delta * 3.0
 	var ty := _spring(tip.y, tip_v.y, -turn_lean * 0.5, 50.0, 5.0, delta)
@@ -559,6 +597,18 @@ func animate(delta: float, st: String, speed: float, turn_lean: float, air_t: fl
 	hood_tip.rotation.y = tip.y
 	crown.rotation.x = tip.x * 0.08
 	crown.rotation.z = tip.y * 0.1
+	var sw := _spring(swing.x, swing_v.x, 0.35 + clampf(speed * 0.06, 0.0, 1.1) + lift * 0.4, 70.0, 6.0, delta)
+	swing.x = sw.x
+	swing_v.x = sw.y + (cos(p * 2.0) * 0.6 if run else 0.0) - clampf(vy, -20.0, 20.0) * delta * 2.0
+	var sw2 := _spring(swing.y, swing_v.y, -lean * 0.6, 50.0, 5.0, delta)
+	swing.y = sw2.x
+	swing_v.y = sw2.y
+	for i in scarf.size():
+		var scn: Node3D = scarf[i]
+		scn.rotation.x = -(swing.x + sin(t * 9.0 + i * 1.3) * 0.12 * flutter)
+		scn.rotation.z = swing.y + (i * 2 - 1) * 0.12
+	satchel.rotation.x = -swing.x * 0.35
+	satchel.position.y = 0.2 + (absf(sin(p)) * 0.025 if run else 0.0)
 	if tail:
 		tail.rotation.y = sin(t * 7.0) * 0.5 if run else sin(t * 2.0) * 0.3
 		tail.rotation.x = -0.4 + sin(p * 2.0) * 0.15
