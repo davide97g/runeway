@@ -334,7 +334,10 @@ func _place_camera_title(delta: float, instant: bool) -> void:
 	# la camera sta davanti all'eroe (lato -Z) e guarda a +X di lui: l'eroe finisce a destra, il menu a sinistra
 	var target: Vector3
 	var look: Vector3
-	if close:
+	if G.args.has("cover"):
+		target = hp + Vector3(0.9, 1.0, -3.6)
+		look = hp + Vector3(0.0, 1.25, 0.0)
+	elif close:
 		target = hp + Vector3(0.75 + a, 0.85, -2.9)
 		look = hp + Vector3(0.95, 0.75, 0.0)
 	else:

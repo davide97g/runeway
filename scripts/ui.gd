@@ -379,6 +379,20 @@ func _build_title(root: Control) -> void:
 	c.add_child(credit)
 
 
+## Copertina: solo logo e sottotitolo sopra il titolo vivo.
+func cover_mode() -> void:
+	show_screen("title")
+	var c: Control = screens["title"]
+	for n in c.get_children():
+		if n is Label and (n as Label).text == "RUNEWAY":
+			(n as Label).position = Vector2(240 - 98, 10)
+			continue
+		if n is Label and (n as Label).text == "la corsa delle rune":
+			(n as Label).position = Vector2(240 - 44, 60)
+			continue
+		(n as CanvasItem).visible = false
+
+
 func _refresh_title() -> void:
 	bank_lbl.text = "Rune: %s" % G.fmt(G.bank)
 	best_lbl.text = "Record: %s punti · %s m" % [G.fmt(G.best_score), G.fmt(G.best_dist)] if G.best_score > 0 else ""

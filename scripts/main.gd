@@ -105,7 +105,9 @@ func _ready() -> void:
 	if G.args.has("herosheet"):
 		_hero_sheet.call_deferred(str(G.args["herosheet"]))
 		return
-	if G.args.has("ui"):
+	if G.args.has("cover"):
+		ui.cover_mode()
+	elif G.args.has("ui"):
 		ui.show_screen(str(G.args["ui"]))
 	elif G.bot or G.args.has("start") or test_mode:
 		_play()
