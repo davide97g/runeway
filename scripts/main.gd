@@ -112,7 +112,7 @@ func _ready() -> void:
 
 
 func apply_quality() -> void:
-	post_mat.set_shader_parameter("dither", 0.045 if G.quality == 1 else 0.0)
+	post_mat.set_shader_parameter("dither", 0.032 if G.quality == 1 else 0.0)
 	post_mat.set_shader_parameter("strength", 1.0 if G.quality == 1 else 0.0)
 	game.world.air.amount = 60 if G.quality == 1 else 20
 
@@ -330,6 +330,12 @@ func _hero_sheet(path: String) -> void:
 	game.wraith.visible = false
 	var hero := game.hero
 	var hp := hero.global_position
+	if G.args.has("wraith"):
+		hero.visible = false
+		game.wraith.visible = true
+		game.wraith.global_position = hp
+		game.wraith.rotation = Vector3.ZERO
+		hp += Vector3(0, 0.3, 0)
 	var shots := []
 	var frames := [["run", 0.0], ["run", 1.05], ["run", 2.1], ["run", 3.15], ["run", 4.2], ["run", 5.25],
 		["idle", 0.0], ["jump", 0.0], ["slide", 0.0], ["glide", 0.0], ["idle_front", 0.0], ["run_side", 0.0]]

@@ -9,13 +9,13 @@ const PANOS := ["res://assets/pano/forest.png", "res://assets/pano/mountain.png"
 const LOOK := [
 	{"fog": Color(0.84, 0.91, 0.88), "near": 35.0, "far": 230.0, "max": 0.8, "amb": Color(1.0, 1.0, 0.98),
 		"shadow": Color(0.66, 0.76, 0.74), "floor_y": -26.0, "f1": Color("9cb57a"), "f2": Color("7e9c78"), "f3": Color("c4d39a"),
-		"ftex": 0.75, "light": 3.0, "air": Color("f4f0c8"), "sun": Vector3(0.45, 0.8, 0.35)},
+		"ftex": 0.75, "light": 3.0, "air": Color("ffe680"), "sun": Vector3(0.45, 0.8, 0.35)},
 	{"fog": Color(0.9, 0.94, 0.95), "near": 30.0, "far": 210.0, "max": 0.85, "amb": Color(1.04, 1.02, 0.98),
 		"shadow": Color(0.7, 0.76, 0.8), "floor_y": -30.0, "f1": Color("eef2f0"), "f2": Color("d6e4ea"), "f3": Color("fff8ea"),
 		"ftex": 0.0, "light": 3.0, "air": Color("ffffff"), "sun": Vector3(-0.4, 0.75, 0.5)},
-	{"fog": Color(0.7, 0.84, 0.84), "near": 14.0, "far": 130.0, "max": 0.88, "amb": Color(0.86, 0.94, 0.95),
-		"shadow": Color(0.6, 0.7, 0.76), "floor_y": -5.0, "f1": Color("79a7a7"), "f2": Color("5d8484"), "f3": Color("b3d3cf"),
-		"ftex": 0.0, "light": 6.0, "air": Color("96f0dc"), "sun": Vector3(0.2, 0.9, -0.3)},
+	{"fog": Color(0.42, 0.76, 0.78), "near": 22.0, "far": 170.0, "max": 0.6, "amb": Color(1.0, 1.04, 1.04),
+		"shadow": Color(0.55, 0.62, 0.8), "floor_y": -1.4, "f1": Color("3fbfbd"), "f2": Color("2a8f99"), "f3": Color("b4f5ea"),
+		"ftex": 0.0, "light": 7.0, "air": Color("b4ffe6"), "sun": Vector3(0.2, 0.9, -0.3)},
 	{"fog": Color(0.87, 0.93, 0.97), "near": 40.0, "far": 260.0, "max": 0.8, "amb": Color(1.04, 1.03, 1.0),
 		"shadow": Color(0.7, 0.78, 0.84), "floor_y": -58.0, "f1": Color("f4f6ee"), "f2": Color("d8e6ee"), "f3": Color("fffaee"),
 		"ftex": 0.0, "light": 3.0, "air": Color("ffffff"), "sun": Vector3(0.3, 0.8, 0.5)},
@@ -79,7 +79,7 @@ func _ready() -> void:
 	add_child(floor_mi)
 	# aria: polline al sole, lucciole in caverna
 	air = CPUParticles3D.new()
-	air.amount = 60
+	air.amount = 90
 	air.lifetime = 4.0
 	air.local_coords = false
 	air.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -90,8 +90,14 @@ func _ready() -> void:
 	air.direction = Vector3(0.3, 0.2, 0.1)
 	air.spread = 180.0
 	var q := QuadMesh.new()
-	q.size = Vector2(0.1, 0.1)
+	q.size = Vector2(0.13, 0.13)
 	air.mesh = q
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, 0))
+	sc.add_point(Vector2(0.2, 1))
+	sc.add_point(Vector2(0.8, 1))
+	sc.add_point(Vector2(1, 0))
+	air.scale_amount_curve = sc
 	air.material_override = Mats.color(Color("f4f0c8"), 1.0)
 	add_child(air)
 	set_biome(0, true)

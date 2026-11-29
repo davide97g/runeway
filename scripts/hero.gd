@@ -150,7 +150,15 @@ func build(s: Dictionary) -> void:
 	# testa grande
 	head = _pivot(body, Vector3(0, 0.46, 0))
 	var face_c := Color("ffdcc0")
-	_ball(head, 0.3, Vector3(0, 0.27, 0.06), s.cloak, Vector3(1.0, 0.98, 1.0), 22)          # cappuccio
+	# cappuccio di stoffa: avvolge la testa e ricade su spalle e mantello
+	var hood := MeshInstance3D.new()
+	hood.mesh = Shapes.hood(0.3, 0.2, 0.42)
+	hood.material_override = _toon(s.cloak)
+	hood.position = Vector3(0, 0.27, 0.06)
+	head.add_child(hood)
+	# ciuffi di capelli che spuntano ai lati
+	for k in [-1, 1]:
+		_ball(head, 0.07, Vector3(k * 0.24, 0.13, -0.1), s.hair, Vector3(0.7, 1.2, 0.8), 10)
 	_ball(head, 0.268, Vector3(0, 0.24, -0.045), face_c, Vector3.ONE, 22)                   # viso
 	_ball(head, 0.21, Vector3(0, 0.39, -0.12), s.hair, Vector3(1.15, 0.5, 0.8), 16)         # frangia
 	_ball(head, 0.07, Vector3(-0.14, 0.33, -0.2), s.hair, Vector3(0.9, 0.9, 0.7), 10)
@@ -178,30 +186,20 @@ func build(s: Dictionary) -> void:
 		_ball(head, 0.045, Vector3(k * 0.165, 0.13, -0.24), Color("ff9fb2"), Vector3(1.2, 0.6, 0.4), 10, 0.3)
 	_ball(head, 0.012, Vector3(0, 0.12, -0.31), Color("e08a8a"), Vector3(1.6, 0.8, 0.6), 8)  # boccuccia
 	# punta del cappuccio che ciondola
-	_ball(head, 0.06, Vector3(0, 0.3, 0.31), s.cloak.darkened(0.12), Vector3(0.45, 3.2, 0.5), 10)  # cucitura
-	_ball(body, 0.2, Vector3(0, 0.43, 0.03), s.cloak.lightened(0.1), Vector3(1.25, 0.35, 1.1), 16)  # colletto
-	hood_tip = _pivot(head, Vector3(0, 0.44, 0.2))
-	var cone := MeshInstance3D.new()
-	var cm2 := CylinderMesh.new()
-	cm2.top_radius = 0.0
-	cm2.bottom_radius = 0.13
-	cm2.height = 0.42
-	cm2.radial_segments = 14
-	cm2.rings = 3
-	cone.mesh = cm2
-	cone.material_override = _toon(s.cloak)
-	cone.position = Vector3(0, 0.15, 0.1)
-	cone.rotation.x = 0.55  # punta in su e indietro: si vede da dietro sopra la testa
-	hood_tip.add_child(cone)
-	_ball(hood_tip, 0.05, Vector3(0, 0.33, 0.21), s.trim, Vector3.ONE, 10)  # pompon
-	# sciarpa: due nastri che svolazzano dietro il collo
+	# pieghe e cucitura dietro: il cappuccio non è una palla
+	_ball(head, 0.05, Vector3(0, 0.33, 0.3), s.cloak.darkened(0.14), Vector3(0.4, 3.4, 0.5), 10)
 	for k in [-1, 1]:
-		var scol: Color = s.get("scarf", s.trim)
-		var sc := _pivot(body, Vector3(k * 0.08, 0.44, 0.27))
-		_ball(sc, 0.065, Vector3(0, -0.1, 0.03), scol, Vector3(0.8, 1.8, 0.45), 12)
-		_ball(sc, 0.06, Vector3(0, -0.25, 0.05), scol.darkened(0.08), Vector3(0.75, 1.6, 0.4), 12)
-		_ball(sc, 0.035, Vector3(0, -0.36, 0.06), scol.lightened(0.3), Vector3(1.3, 0.8, 0.6), 8)
-		scarf.append(sc)
+		var fold := _ball(head, 0.045, Vector3(k * 0.16, 0.12, 0.27), s.cloak.darkened(0.1), Vector3(0.45, 2.6, 0.5), 10)
+		fold.rotation.z = k * 0.45
+	# spalle larghe sotto il cappuccio
+	_ball(body, 0.2, Vector3(0, 0.4, 0.04), s.cloak.lightened(0.06), Vector3(1.6, 0.45, 1.15), 16)
+	# punta morbida che ricade indietro e ciondola (tubo affusolato curvo)
+	hood_tip = _pivot(head, Vector3(0, 0.5, 0.2))
+	var tipm := MeshInstance3D.new()
+	tipm.mesh = Shapes.tube(Shapes.bend(Vector3.ZERO, Vector3(0, 0.5, 1).normalized(), Vector3(0.15, -1, 0.35).normalized(), 0.46), 0.1, 0.022)
+	tipm.material_override = _toon(s.cloak)
+	hood_tip.add_child(tipm)
+	_ball(hood_tip, 0.045, Vector3(0.05, -0.2, 0.36), s.trim, Vector3.ONE, 10)  # pompon
 	# corona
 	crown = _pivot(head, Vector3(0, 0.4, 0.05))
 	_accessory(s)
@@ -569,7 +567,7 @@ func animate(delta: float, st: String, speed: float, turn_lean: float, air_t: fl
 	var hx := _spring(head_lag.x, head_lag_v.x, head_t, 120.0, 11.0, delta)
 	head_lag.x = hx.x
 	head_lag_v.x = hx.y
-	var tx := _spring(tip.x, tip_v.x, clampf(speed * 0.05, 0.0, 1.0) * 0.55 - by * 3.0, 60.0, 5.0, delta)
+	var tx := _spring(tip.x, tip_v.x, -clampf(speed * 0.05, 0.0, 1.0) * 0.5 + by * 3.0, 45.0, 4.0, delta)
 	tip.x = tx.x
 	tip_v.x = tx.y - clampf(vy, -20.0, 20.0) * delta * 3.0
 	var ty := _spring(tip.y, tip_v.y, -turn_lean * 0.5, 50.0, 5.0, delta)
@@ -595,6 +593,7 @@ func animate(delta: float, st: String, speed: float, turn_lean: float, air_t: fl
 	head.rotation.z = lean * 0.15
 	hood_tip.rotation.x = tip.x
 	hood_tip.rotation.y = tip.y
+	hood_tip.rotation.z = sin(t * 5.0) * 0.15 if run else 0.0
 	crown.rotation.x = tip.x * 0.08
 	crown.rotation.z = tip.y * 0.1
 	var sw := _spring(swing.x, swing_v.x, 0.35 + clampf(speed * 0.06, 0.0, 1.1) + lift * 0.4, 70.0, 6.0, delta)
@@ -603,10 +602,6 @@ func animate(delta: float, st: String, speed: float, turn_lean: float, air_t: fl
 	var sw2 := _spring(swing.y, swing_v.y, -lean * 0.6, 50.0, 5.0, delta)
 	swing.y = sw2.x
 	swing_v.y = sw2.y
-	for i in scarf.size():
-		var scn: Node3D = scarf[i]
-		scn.rotation.x = -(swing.x + sin(t * 9.0 + i * 1.3) * 0.12 * flutter)
-		scn.rotation.z = swing.y + (i * 2 - 1) * 0.12
 	satchel.rotation.x = -swing.x * 0.35
 	satchel.position.y = 0.2 + (absf(sin(p)) * 0.025 if run else 0.0)
 	if tail:

@@ -52,7 +52,7 @@ func _make_mats() -> void:
 	M.wall = Mats.world(t + "wall.png")
 	M.wall_dark = Mats.world(t + "wall.png", Vector2.ONE, Color(0.8, 0.86, 0.9))
 	M.cliff = Mats.world(t + "cliff.png")
-	M.cliff_dark = Mats.world(t + "cliff.png", Vector2.ONE, Color(0.62, 0.72, 0.78))
+	M.cliff_dark = Mats.world(t + "cliff.png", Vector2.ONE, Color(0.5, 0.66, 0.72))
 	M.cave = Mats.world(t + "cave.png")
 	M.planks = Mats.world(t + "planks.png", Vector2.ONE, Color(1.25, 1.18, 1.05))
 	M.wood = Mats.world(t + "planks.png", Vector2(0.5, 0.5), Color(1.05, 0.95, 0.85))
@@ -64,6 +64,12 @@ func _make_mats() -> void:
 	M.grass = Mats.world(t + "leaves.png", Vector2(0.7, 0.7), Color(1.0, 1.08, 0.9))
 	M.banner = Mats.color(Color("f4ead2"))
 	M.lantern = Mats.color(Color("fadc82"), 1.0)
+	M.vine = Mats.color(Color("4f9a3e"))
+	M.ceiling = Mats.world(t + "cliff.png", Vector2.ONE, Color(0.3, 0.42, 0.5))
+	M.leaf = Mats.color(Color("7fcf5a"))
+	M.crate = Mats.world(t + "planks.png", Vector2(1, 1), Color(1.2, 1.08, 0.95))
+	M.crate_edge = Mats.color(Color("6e4a30"))
+	M.cry = [Mats.color(Color("ff9ad0"), 0.85), Mats.color(Color("8ec8ff"), 0.85), Mats.color(Color("b49aff"), 0.85), Mats.color(Color("96f0dc"), 0.85)]
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -502,13 +508,13 @@ func _build_cave(seg: Dictionary, mb: MB) -> void:
 	# soffitto largo (il bordo resta nella nebbia) e tante stalattiti
 	var cy := 14.0
 	var cc := pos(seg, (s0 + s1) * 0.5, 10.0, cy)
-	mb.obox(M.cliff_dark, cc, seg.d, seg.r, Vector3(110.0, 2.0, s1 - s0 + 0.2), Color(0.85, 0.9, 0.95), 2)
+	mb.obox(M.ceiling, cc, seg.d, seg.r, Vector3(110.0, 2.0, s1 - s0 + 0.2), Color.WHITE, 2)
 	for k in int((s1 - s0) / 1.6):
 		var rs := rng.randf_range(s0, s1)
 		var rx := rng.randf_range(-22.0, 30.0)
 		var top := pos(seg, rs, rx, cy - 1.0)
 		var ln := rng.randf_range(2.0, 7.5) * (0.6 if absf(rx) < 4.0 else 1.0)
-		mb.cone(M.cliff_dark, top, top + Vector3(0, -ln, 0), rng.randf_range(0.5, 1.6), 5)
+		mb.cone(M.ceiling, top, top + Vector3(0, -ln, 0), rng.randf_range(0.5, 1.6), 5)
 	# scogli bassi nel lago a destra (sopra ci vanno i cristalli dipinti)
 	for k in int(seg.len / 22.0):
 		var rs2 := rng.randf_range(s0, s1)
@@ -551,6 +557,32 @@ func _build_bridge(seg: Dictionary, mb: MB) -> void:
 			mb.obox(M.moss, p + Vector3(0, 1.85, 0), seg.d, seg.r, Vector3(0.66, 0.12, 0.66), Color.WHITE, 1)
 
 
+## Tende di viti che pendono da una trave (da x0 a x1 sul lato destro del segmento), con foglioline.
+func _vines(seg: Dictionary, mb: MB, p: Vector3, x0: float, x1: float, top: float, bottom: float, n: int) -> void:
+	for k in n:
+		var fx := lerpf(x0, x1, (k + 0.5) / n)
+		var b := bottom + (0.15 if k % 3 == 1 else 0.0) + rng.randf_range(-0.05, 0.1)
+		var a: Vector3 = p + seg.r * fx + Vector3(0, top, 0)
+		var e: Vector3 = p + seg.r * (fx + rng.randf_range(-0.1, 0.1)) + Vector3(0, b, 0)
+		mb.cyl(M.vine, a, e, 0.035, 4)
+		for j in 3:
+			var q := a.lerp(e, (j + 0.6) / 3.0)
+			mb.cone(M.leaf, q, q + seg.d * 0.12 + seg.r * (0.12 if j % 2 else -0.12) + Vector3(0, -0.08, 0), 0.07, 3)
+
+
+func _crate(seg: Dictionary, mb: MB, p: Vector3, size: float, rot: float) -> void:
+	var d: Vector3 = seg.d.rotated(Vector3.UP, rot)
+	var r: Vector3 = seg.r.rotated(Vector3.UP, rot)
+	mb.obox(M.crate, p + Vector3(0, size * 0.5, 0), d, r, Vector3(size, size, size))
+	# spigoli scuri
+	for k in [-1, 1]:
+		for j in [-1, 1]:
+			mb.obox(M.crate_edge, p + r * (k * size * 0.5) + d * (j * size * 0.5) + Vector3(0, size * 0.5, 0), d, r, Vector3(0.1, size + 0.02, 0.1))
+	# viti che la avvolgono
+	mb.obox(M.vine, p + Vector3(0, size * 0.62, 0), d, r, Vector3(size + 0.06, 0.07, size + 0.06), Color.WHITE, 4 | 8 | 16 | 32)
+	mb.obox(M.vine, p + Vector3(0, size * 0.5, 0) + r * (size * 0.18), d, r, Vector3(0.08, size + 0.06, size + 0.06), Color.WHITE, 1 | 4 | 8)
+
+
 func _build_obstacles(seg: Dictionary, mb: MB) -> void:
 	var b: int = seg.biome
 	for o in seg.obs:
@@ -563,13 +595,16 @@ func _build_obstacles(seg: Dictionary, mb: MB) -> void:
 						mb.obox(M.wall, p + Vector3(0, 0.38, 0), seg.d, seg.r, Vector3(W, 0.76, 0.7))
 						mb.obox(M.moss, p + Vector3(0, 0.78, 0), seg.d, seg.r, Vector3(W, 0.06, 0.74), Color.WHITE, 1)
 					1:
-						mb.cyl(M.bark, p + seg.r * -3.4 + Vector3(0, 0.4, 0), p + seg.r * 3.4 + Vector3(0, 0.45, 0), 0.38, 6)
-						mb.obox(M.leaves, p + seg.r * 2.6 + Vector3(0, 0.6, 0), seg.d, seg.r, Vector3(1.4, 0.9, 1.0))
+						mb.cyl(M.bark, p + seg.r * -3.4 + Vector3(0, 0.4, 0), p + seg.r * 3.4 + Vector3(0, 0.45, 0), 0.38, 8)
+						_card(seg, "ferns", sm, 2.4, 0.3, 1.2)
 					2:
 						mb.cyl(M.wall_dark, p + seg.r * -3.4 + Vector3(0, 0.38, 0), p + seg.r * 3.4 + Vector3(0, 0.38, 0), 0.38, 8)
 					3:
-						mb.obox(M.wood, p + Vector3(0, 0.35, 0), seg.d, seg.r, Vector3(W, 0.7, 0.5))
-						mb.obox(M.wood, p + Vector3(0, 0.75, 0) + seg.r * -1.0, seg.d, seg.r, Vector3(3.0, 0.15, 0.6))
+						# tronco muschioso caduto di traverso sul ponte
+						mb.cyl(M.bark, p + seg.r * -3.5 + Vector3(0, 0.36, 0), p + seg.r * 3.5 + Vector3(0, 0.4, 0), 0.36, 10)
+						mb.obox(M.moss, p + Vector3(0, 0.72, 0), seg.d, seg.r, Vector3(4.0, 0.08, 0.4), Color.WHITE, 1)
+						_card(seg, "flowers", sm, -1.4, 0.6, 0.8)
+						_card(seg, "ferns", sm, 2.2, 0.5, 0.9)
 			"arch":
 				var p := pos(seg, sm, 0.0)
 				match b:
@@ -577,8 +612,10 @@ func _build_obstacles(seg: Dictionary, mb: MB) -> void:
 						for k in [-1, 1]:
 							mb.obox(M.wall, p + seg.r * (k * 3.4) + Vector3(0, 1.5, 0), seg.d, seg.r, Vector3(0.9, 3.0, 0.9))
 						mb.obox(M.wall, p + Vector3(0, 2.6, 0), seg.d, seg.r, Vector3(7.6, 0.9, 0.9))
-						mb.obox(M.leaves, p + Vector3(0, 1.75, 0), seg.d, seg.r, Vector3(6.2, 1.1, 0.5))
+						_vines(seg, mb, p, -2.9, 2.9, 2.15, 1.2, 14)
 						mb.obox(M.moss, p + Vector3(0, 3.1, 0), seg.d, seg.r, Vector3(7.8, 0.25, 1.0))
+						_card(seg, "flowers", sm, -3.0, 3.1, 1.0)
+						_card(seg, "flowers", sm, 2.6, 3.1, 0.9)
 					1:
 						for k in [-1, 1]:
 							mb.cyl(M.bark, p + seg.r * (k * 3.4), p + seg.r * (k * 3.4) + Vector3(0, 2.6, 0), 0.12, 5)
@@ -596,8 +633,10 @@ func _build_obstacles(seg: Dictionary, mb: MB) -> void:
 					3:
 						for k in [-1, 1]:
 							mb.obox(M.wood, p + seg.r * (k * 3.3) + Vector3(0, 1.4, 0), seg.d, seg.r, Vector3(0.35, 2.8, 0.35))
-						mb.cyl(M.bark, p + seg.r * -3.6 + Vector3(0, 1.75, 0), p + seg.r * 3.6 + Vector3(0, 1.75, 0), 0.4, 6)
-						mb.obox(M.leaves, p + Vector3(0, 1.5, 0) + seg.r * 1.5, seg.d, seg.r, Vector3(2.0, 0.6, 0.6))
+						# arco di rovi: trave con la tenda di viti
+						mb.cyl(M.bark, p + seg.r * -3.6 + Vector3(0, 2.0, 0), p + seg.r * 3.6 + Vector3(0, 2.0, 0), 0.25, 8)
+						_vines(seg, mb, p, -3.0, 3.0, 1.9, 1.2, 13)
+						_card(seg, "flowers", sm, 3.3, 2.1, 0.8)
 			"block":
 				for li in 3:
 					if not (o.lanes & (1 << li)):
@@ -612,13 +651,16 @@ func _build_obstacles(seg: Dictionary, mb: MB) -> void:
 							mb.obox(M.cliff, p + Vector3(0, 0.6, 0), seg.d.rotated(Vector3.UP, 0.5), seg.r.rotated(Vector3.UP, 0.5), Vector3(1.4, 1.2, 1.3))
 							mb.obox(M.cliff, p + Vector3(0.2, 1.3, 0), seg.d.rotated(Vector3.UP, 0.1), seg.r.rotated(Vector3.UP, 0.1), Vector3(0.9, 0.6, 0.9))
 						2:
-							for k in 4:
-								var a := k * 1.7
-								var tip := p + Vector3(cos(a) * 0.5, 1.6 - k * 0.2, sin(a) * 0.5)
-								mb.cone(M.crystal, p + Vector3(cos(a) * 0.2, 0.0, sin(a) * 0.2), tip, 0.35, 4)
+							var cm: Material = M.cry[rng.randi() % 4]
+							for k in 5:
+								var a := k * 1.3
+								var tip := p + Vector3(cos(a) * 0.55, 1.7 - k * 0.22, sin(a) * 0.55)
+								mb.cone(cm if k % 2 == 0 else M.cry[(k + li) % 4], p + Vector3(cos(a) * 0.2, 0.0, sin(a) * 0.2), tip, 0.32, 5)
 						3:
-							mb.obox(M.wood, p + Vector3(0, 0.45, 0), seg.d.rotated(Vector3.UP, 0.2), seg.r.rotated(Vector3.UP, 0.2), Vector3(1.2, 0.9, 1.2))
-							mb.obox(M.wood, p + Vector3(0.1, 1.05, 0), seg.d.rotated(Vector3.UP, -0.4), seg.r.rotated(Vector3.UP, -0.4), Vector3(0.9, 0.3, 0.9))
+							_crate(seg, mb, p, 1.0, 0.15)
+							if rng.randf() < 0.5:
+								_crate(seg, mb, p + Vector3(0, 1.0, 0), 0.6, -0.4)
+							_card(seg, "flowers", sm, LANES[li] + 0.4, 0.95, 0.6)
 	# anelli runici
 	for rs in seg.rings:
 		var ring := MeshInstance3D.new()
@@ -777,6 +819,38 @@ func _card(seg: Dictionary, name: String, s: float, x: float, y: float, h: float
 	c.position = p
 
 
+## Bagliore additivo: fascio di luce (verticale, guarda il sentiero) o pozza di luce a terra.
+func _glow(seg: Dictionary, s: float, x: float, y: float, size: Vector2, col: Color, power: float, shape: int, ground := false) -> void:
+	var g := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = size
+	if ground:
+		q.orientation = PlaneMesh.FACE_Y
+	g.mesh = q
+	g.material_override = Mats.glow(col, power, shape, 0.0 if shape == 3 else 0.15)
+	seg.node.add_child(g)
+	var p: Vector3 = seg.o + seg.d * s + seg.r * x
+	p.y = ground_y(seg, clampf(s, 0.0, seg.len)) + y
+	if ground:
+		g.position = p
+	else:
+		g.transform = Transform3D(Basis.looking_at(seg.d) * Basis(Vector3.FORWARD, 0.35), p + Vector3(0, size.y * 0.5, 0))
+
+
+## Fogliame fitto ai bordi del sentiero.
+func _edge_foliage(seg: Dictionary, y_in: float, kinds: Array, every: float, both := true) -> void:
+	var L: float = seg.len
+	var s := PAD + rng.randf_range(0.0, every)
+	while s < L - PAD:
+		if not _gaps_in(seg, s, 1.5):
+			for side in ([-1, 1] if both else [1]):
+				if rng.randf() < 0.75:
+					var k: String = kinds[rng.randi() % kinds.size()]
+					var h: float = {"ferns": 1.0, "flowers": 0.8, "bush": 1.0, "mushrooms": 0.9, "crystals": 1.1}[k] * rng.randf_range(0.8, 1.3)
+					_card(seg, k, s + rng.randf_range(-1.0, 1.0), side * (W * 0.5 + rng.randf_range(0.25, 0.7)), y_in, h, 0.0, 0.08, 1.0, 0.4 if k == "crystals" or k == "mushrooms" else 0.0)
+		s += every * rng.randf_range(0.6, 1.4)
+
+
 func _waterfall(seg: Dictionary, s: float, x: float, top: float, h: float, w: float) -> void:
 	# falesia con cascata che guarda il sentiero
 	var face: Vector3 = -seg.r * signf(x)
@@ -816,12 +890,10 @@ func _build_cards(seg: Dictionary) -> void:
 				var side := -1.0 if rng.randf() < 0.5 else 1.0
 				# alberi vicini sotto la strada rialzata, chiome all'altezza del sentiero
 				_card(seg, "tree", s, side * rng.randf_range(7.0, 16.0), rng.randf_range(-13.0, -7.0), rng.randf_range(15.0, 20.0), 0.0, 0.25)
-			for k in int(L / 22.0):
-				var s := rng.randf_range(4, L - 4)
-				if _gaps_in(seg, s, 2.0):
-					continue
+			_edge_foliage(seg, 0.85, ["ferns", "flowers", "bush", "flowers"], 3.5)
+			for k in int(L / 30.0):
 				var side := -1.0 if rng.randf() < 0.5 else 1.0
-				_card(seg, "bush", s, side * 3.9, 0.55, 1.1, 0.0, 0.05)
+				_glow(seg, rng.randf_range(0, L), side * rng.randf_range(4.0, 9.0), -1.0, Vector2(2.2, 14.0), Color(1.0, 0.95, 0.75), 0.35, 3)
 			for k in 2:
 				var side := -1.0 if rng.randf() < 0.5 else 1.0
 				_card(seg, "ruin", rng.randf_range(0, L), side * rng.randf_range(55.0, 110.0), rng.randf_range(-30.0, -15.0), rng.randf_range(45.0, 70.0))
@@ -833,6 +905,7 @@ func _build_cards(seg: Dictionary) -> void:
 				_waterfall(seg, rng.randf_range(10, L - 10), side2 * rng.randf_range(26.0, 40.0), rng.randf_range(-2.0, 6.0), 40.0, 5.0)
 		1:
 			var wall_side = -1.0 if seg.h != 2 else 1.0
+			_edge_foliage(seg, 0.0, ["ferns", "flowers"], 4.5)
 			for k in int(L / 18.0):
 				var s := rng.randf_range(0, L)
 				_card(seg, "pine", s, wall_side * rng.randf_range(5.5, 8.0), rng.randf_range(10.0, 18.0), rng.randf_range(6.0, 9.0), 0.0, 0.2)
@@ -854,8 +927,42 @@ func _build_cards(seg: Dictionary) -> void:
 					_card(seg, "crystals", s2, side * rng.randf_range(4.2, 7.0), -0.3 if side < 0 else -1.6, rng.randf_range(1.6, 3.2), 0.0, 0.0, 0.7, 0.6)
 				else:
 					_card(seg, "mushrooms", s2, side * rng.randf_range(4.0, 6.5), -0.2 if side < 0 else -1.5, rng.randf_range(1.2, 2.4), 0.0, 0.0, 0.7, 0.5)
-			for k in int(L / 16.0):
-				_card(seg, "crystals", rng.randf_range(0, L), rng.randf_range(12.0, 36.0), -4.6, rng.randf_range(3.0, 6.0), 0.0, 0.0, 0.9, 0.5)
+			_edge_foliage(seg, 0.0, ["mushrooms", "ferns", "crystals", "flowers"], 3.0)
+			var cols := [Color("ff9ad0"), Color("8ec8ff"), Color("b49aff"), Color("96f0dc")]
+			var mbc := MB.new()
+			for k in int(L / 7.0):
+				var s3 := rng.randf_range(PAD, L - PAD)
+				var side3 := -1.0 if rng.randf() < 0.55 else 1.0
+				var x3 := side3 * rng.randf_range(4.6, 6.5)
+				var ci := rng.randi() % 4
+				var base3: Vector3 = seg.o + seg.d * s3 + seg.r * x3
+				base3.y = ground_y(seg, s3) + (0.0 if side3 < 0 else -1.3)
+				for j in rng.randi_range(3, 6):
+					var a3 := rng.randf() * TAU
+					var hh := rng.randf_range(0.6, 2.0)
+					mbc.cone(M.cry[(ci + (1 if j % 3 == 2 else 0)) % 4], base3 + Vector3(cos(a3), 0, sin(a3)) * 0.25, base3 + Vector3(cos(a3) * 0.6, hh, sin(a3) * 0.6), rng.randf_range(0.15, 0.32), 5)
+				_glow(seg, s3, x3, (0.05 if side3 < 0 else -1.25), Vector2(4.0, 4.0), cols[ci], 0.45, 0, true)
+				_glow(seg, s3, x3, (1.0 if side3 < 0 else -0.3), Vector2(2.0, 2.4), cols[ci], 0.35, 0)
+			var mci := MeshInstance3D.new()
+			mci.mesh = mbc.commit()
+			seg.node.add_child(mci)
+			# lago: ninfee, cristalli sugli scogli con il loro riflesso, pozze di luce calda
+			for k in int(L / 6.0):
+				_card(seg, "lilypads", rng.randf_range(0, L), rng.randf_range(4.5, 22.0), -1.35, rng.randf_range(0.5, 1.0))
+			for k in int(L / 14.0):
+				var s4 := rng.randf_range(0, L)
+				var x4 := rng.randf_range(10.0, 30.0)
+				var h4 := rng.randf_range(2.5, 5.0)
+				_card(seg, "crystals", s4, x4, -1.4, h4, 0.0, 0.0, 0.9, 0.6)
+				var refl := Mats.card_node("res://assets/cards/crystals.png", h4, 0.0, 0.0, 1.0, 0.2)
+				refl.scale = Vector3(1, -0.7, 1)
+				(refl.material_override as ShaderMaterial).set_shader_parameter("tint", Color(0.55, 0.85, 0.9))
+				seg.node.add_child(refl)
+				refl.position = pos(seg, s4, x4, -1.45)
+			for k in int(L / 25.0):
+				_glow(seg, rng.randf_range(0, L), rng.randf_range(-3.0, 3.0), 0.03, Vector2(5.0, 5.0), Color(1.0, 0.86, 0.6), 0.3, 0, true)
+			for k in int(L / 20.0):
+				_glow(seg, rng.randf_range(0, L), rng.randf_range(-6.0, 12.0), -1.0, Vector2(3.0, 16.0), Color(0.75, 1.0, 0.95), 0.3, 3)
 		3:
 			for k in 3:
 				var side := -1.0 if rng.randf() < 0.5 else 1.0
@@ -863,8 +970,13 @@ func _build_cards(seg: Dictionary) -> void:
 			for k in 4:
 				var side := -1.0 if rng.randf() < 0.5 else 1.0
 				_card(seg, "island", rng.randf_range(0, L), side * rng.randf_range(18.0, 70.0), rng.randf_range(-18.0, 15.0), rng.randf_range(8.0, 16.0), 1.5)
-			# l'isola della piazzola: alberelli e cespugli sopra
+			for k in 4:
+				var side := -1.0 if rng.randf() < 0.5 else 1.0
+				_card(seg, "island", rng.randf_range(0, L), side * rng.randf_range(10.0, 26.0), rng.randf_range(-14.0, -4.0), rng.randf_range(5.0, 9.0), 1.0)
+			# l'isola della piazzola: alberelli, felci e fiori sopra
 			_card(seg, "bush", L - 1.0, PAD - 0.5, 0.0, 1.2)
+			_card(seg, "ferns", L + 1.5, PAD - 0.6, 0.0, 1.0)
+			_card(seg, "flowers", L - 2.0, -PAD + 0.5, 0.0, 0.8)
 			_card(seg, "tree", L + 1.5, -PAD + 0.8, -0.2, 6.0, 0.0, 0.2)
 	if seg.has("flags"):
 		for fp in seg.flags:

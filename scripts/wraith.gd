@@ -13,6 +13,8 @@ var mist: CPUParticles3D
 var eyes: Array = []
 var reach := 0.0  # 0 riposo, 1 manine tese
 var body: Node3D
+var tip: Node3D
+var tendrils: Array = []
 
 
 func _toon(c: Color, em := 0.0) -> ShaderMaterial:
@@ -59,8 +61,52 @@ func _ready() -> void:
 	tail.position = Vector3(0, 1.15, 0.0)
 	body.add_child(tail)
 	# testa-cappuccio grande e tonda
-	_ball(body, 0.52, Vector3(0, 1.45, 0.05), dark, Vector3(1.0, 0.95, 1.0), 22)
-	_ball(body, 0.18, Vector3(0, 1.98, 0.32), dark, Vector3(0.9, 0.9, 1.4), 12)  # punta del cappuccio
+	# cappuccio di stoffa che ricade sulle spalle, punta lunga che ciondola
+	var hood := MeshInstance3D.new()
+	hood.mesh = Shapes.hood(0.52, 0.42, 0.55)
+	hood.material_override = _toon(dark)
+	hood.position = Vector3(0, 1.45, 0.05)
+	body.add_child(hood)
+	for k in [-1, 1]:
+		var fold := _ball(body, 0.07, Vector3(k * 0.25, 1.3, 0.42), dark.darkened(0.2), Vector3(0.45, 3.0, 0.5), 10)
+		fold.rotation.z = k * 0.4
+	_ball(body, 0.07, Vector3(0, 1.62, 0.5), dark.darkened(0.2), Vector3(0.4, 3.2, 0.5), 10)
+	tip = Node3D.new()
+	tip.position = Vector3(0, 1.92, 0.22)
+	body.add_child(tip)
+	var tm := MeshInstance3D.new()
+	tm.mesh = Shapes.tube(Shapes.bend(Vector3.ZERO, Vector3(0, 0.6, 1).normalized(), Vector3(0.3, -1, 0.4).normalized(), 0.8), 0.17, 0.03)
+	tm.material_override = _toon(dark)
+	tip.add_child(tm)
+	# mantello a brandelli sulla schiena
+	var cape := MeshInstance3D.new()
+	cape.mesh = _cape_mesh()
+	var cmat := ShaderMaterial.new()
+	cmat.shader = Mats.CLOTH
+	cmat.set_shader_parameter("tex", _robe_tex(dark.darkened(0.05), light))
+	cmat.set_shader_parameter("back_dir", Vector3(0, 0.25, 1.0))
+	cmat.set_shader_parameter("flutter", 1.8)
+	cmat.set_shader_parameter("freq", 6.0)
+	cmat.set_shader_parameter("lining", Color("2c2440"))
+	cape.material_override = cmat
+	cape.position = Vector3(0, 1.3, 0.25)
+	body.add_child(cape)
+	# viticci di rovo che escono dalla schiena e ondeggiano
+	for i in 4:
+		var k := -1.0 if i % 2 == 0 else 1.0
+		var vp := Node3D.new()
+		vp.position = Vector3(k * (0.28 + 0.1 * (i / 2)), 1.25 - 0.25 * (i / 2), 0.35)
+		body.add_child(vp)
+		var pts := Shapes.bend(Vector3.ZERO, Vector3(k * 0.6, 0.5, 0.8).normalized(), Vector3(k * 0.4, 1.0, -0.2).normalized(), 0.75 - 0.15 * (i / 2))
+		var vm := MeshInstance3D.new()
+		vm.mesh = Shapes.tube(pts, 0.05, 0.012, 6)
+		vm.material_override = _toon(Color("4f6b3a"))
+		vp.add_child(vm)
+		for j in range(1, pts.size() - 1, 2):
+			var q: Vector3 = pts[j]
+			_ball(vp, 0.025, q + Vector3(0.03 * k, 0.02, 0.03), Color("a8c48a"), Vector3(0.6, 0.6, 1.8), 6)
+		_ball(vp, 0.04, pts[-1], Color("8fcf6a"), Vector3(1.6, 0.5, 1.0), 8)
+		tendrils.append(vp)
 	_ball(body, 0.4, Vector3(0, 1.4, -0.18), Color("221c36"), Vector3(1.0, 0.9, 0.7), 20)  # buio del viso
 	for k in [-1, 1]:
 		var e := Node3D.new()
@@ -129,6 +175,30 @@ func _set_layer(n: Node) -> void:
 		_set_layer(c)
 
 
+func _cape_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nx := 8
+	var ny := 6
+	var verts := []
+	for j in ny + 1:
+		var v := float(j) / ny
+		var row := []
+		for i in nx + 1:
+			var u := float(i) / nx
+			var a := (u - 0.5) * lerpf(2.2, 2.8, v)
+			var r := lerpf(0.38, 0.6, v)
+			row.append([Vector3(sin(a) * r, -v * 1.15, cos(a) * r * 0.6), Vector2(u, v), Vector3(sin(a), 0, cos(a))])
+		verts.append(row)
+	for j in ny:
+		for i in nx:
+			for p in [verts[j][i], verts[j][i + 1], verts[j + 1][i + 1], verts[j][i], verts[j + 1][i + 1], verts[j + 1][i]]:
+				st.set_normal(p[2])
+				st.set_uv(p[1])
+				st.add_vertex(p[0])
+	return st.commit()
+
+
 func _robe_mesh() -> ArrayMesh:
 	# campana di stoffa sotto la testa: si stringe in basso come la coda di un fantasmino
 	var st := SurfaceTool.new()
@@ -179,5 +249,11 @@ func _process(delta: float) -> void:
 		var k := -1.0 if i == 0 else 1.0
 		arm.rotation.x = lerpf(0.4, -0.6, reach) + sin(t * 6.0 + i * 1.7) * 0.25
 		arm.rotation.y = k * (0.2 - reach * 0.3)
+	tip.rotation.x = sin(t * 4.0) * 0.2 - 0.1
+	tip.rotation.z = sin(t * 2.7) * 0.25
+	for i in tendrils.size():
+		var vp: Node3D = tendrils[i]
+		vp.rotation.x = sin(t * 3.0 + i * 1.3) * 0.25
+		vp.rotation.z = sin(t * 2.2 + i) * 0.2
 	for e in eyes:
 		(e as Node3D).scale.y = 1.0 if fmod(t, 3.3) > 0.12 else 0.15
