@@ -12,7 +12,7 @@ const JUMP_V := 9.6
 const SLIDE_T := 0.8
 const LANE_SPEED := 15.0
 const CHASE_FAR := 26.0
-const CHASE_NEAR := 2.6
+const CHASE_NEAR := 1.2
 const STUMBLE_WINDOW := 8.0
 
 var track: Track
@@ -283,6 +283,7 @@ func _try_jump() -> void:
 		vy = JUMP_V
 		slide_t = 0.0
 		stats.jumps += 1
+		hero.takeoff()
 		Sfx.play("jump", 0.7)
 		jump_buf = 0.0
 
@@ -422,6 +423,7 @@ func _step(delta: float) -> void:
 				y = 0.0
 				air = false
 				vy = 0.0
+				hero.landed()
 				Sfx.play("land", 0.35)
 	else:
 		if hole and not protected:
@@ -547,6 +549,7 @@ func _hit(o: Dictionary, deadly: bool) -> void:
 		return
 	# inciampo: lo spettro si avvicina; il secondo inciampo ravvicinato ti fa prendere
 	stats.stumbles += 1
+	hero.bump()
 	shake = 0.35
 	Sfx.play("stumble", 0.8)
 	_burst(hero.position + Vector3(0, 0.6, 0), Color("c8c0a8"))
@@ -708,11 +711,11 @@ func _camera(delta: float, seg: Dictionary, p: Vector3) -> void:
 	var fwd := Vector3(-sin(cam_yaw), 0, -cos(cam_yaw))
 	var base: Vector3 = track.pos(seg, clampf(s, -Track.PAD, seg.len + Track.PAD), x * 0.55, 0.0)
 	base.y = lerpf(base.y, p.y, 0.5)
-	var back := 4.3
-	var up := 2.45
+	var back := 3.5
+	var up := 1.95
 	var want := base - fwd * back + Vector3(0, up, 0)
 	cam.global_position = cam.global_position.lerp(want, minf(1.0, delta * (9.0 + speed * 0.6)))
-	cam.look_at(base + fwd * 10.0 + Vector3(0, 0.6, 0))
+	cam.look_at(base + fwd * 9.0 + Vector3(0, 0.45, 0))
 	var fov_t := 60.0 + (18.0 if powers.has("iper") else 0.0) + clampf((speed - 10.0) * 0.4, 0.0, 5.0)
 	cam.fov = lerpf(cam.fov, fov_t, minf(1.0, delta * 4.0))
 	_shake(delta)
@@ -732,7 +735,7 @@ func _place_wraith(delta: float) -> void:
 	# di lato e un po' più basso quando è vicino: si vede alle spalle senza coprire l'eroe
 	var side := -1.0 if x > 0.5 else 1.0
 	var near := clampf(1.0 - (chase_gap - CHASE_NEAR) / 6.0, 0.0, 1.0) if alive else 0.3
-	var p := track.pos(sg, ss, x + side * 1.7 * near, 0.15 - 0.45 * near + sin(run_time * 3.0) * 0.12)
+	var p := track.pos(sg, ss, x + side * 1.05 * near, 0.2 - 0.25 * near + sin(run_time * 3.0) * 0.08)
 	wraith.position = wraith.position.lerp(p, minf(1.0, delta * 10.0)) if wraith.position.distance_to(p) < 6.0 else p
 	wraith.rotation.y = lerp_angle(wraith.rotation.y, atan2(-sg.d.x, -sg.d.z), minf(1.0, delta * 6.0))
 	wraith.visible = chase_gap < CHASE_FAR - 1.0 or not alive

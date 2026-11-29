@@ -1,7 +1,6 @@
-// Dopo il 3D a 480x270: tavolozza del concept + dithering ordinato leggero + linee di velocità + vignetta.
+// Dopo il 3D a 480x270 (texture della SubViewport del mondo): tavolozza del concept + dithering ordinato leggero + linee di velocità + vignetta.
 shader_type canvas_item;
 
-uniform sampler2D screen : hint_screen_texture, filter_nearest;
 uniform sampler2D palette : filter_nearest;
 uniform int pal_size = 59;
 uniform float dither = 0.045;
@@ -17,10 +16,10 @@ const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0
 float hash(float n) { return fract(sin(n) * 43758.5453); }
 
 void fragment() {
-	vec3 c = texture(screen, SCREEN_UV).rgb;
-	ivec2 p = ivec2(FRAGCOORD.xy) % 4;
+	vec3 c = texture(TEXTURE, UV).rgb;
+	ivec2 p = ivec2(floor(UV * vec2(480.0, 270.0))) % 4;
 	float b = bayer[p.y * 4 + p.x] / 16.0 - 0.47;
-	vec2 d = SCREEN_UV - vec2(0.5, 0.55);
+	vec2 d = UV - vec2(0.5, 0.55);
 	if (speed_lines > 0.0) {
 		float ang = atan(d.y, d.x);
 		float seg = floor(ang * 40.0);

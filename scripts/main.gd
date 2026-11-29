@@ -4,7 +4,11 @@ extends Node
 
 var game: Game
 var ui: Ui
-var post: ColorRect
+var world_vp: SubViewport
+var chars_vp: SubViewport
+var chars_cam: Camera3D
+var chars_mat: ShaderMaterial
+var post: TextureRect
 var post_mat: ShaderMaterial
 var paused := false
 var touch_start := Vector2.ZERO
@@ -24,13 +28,30 @@ var test_powers := []
 func _ready() -> void:
 	add_to_group("quality")
 	_setup_input()
+	# mondo 3D a 480x270, ingrandito a pixel netti
+	world_vp = SubViewport.new()
+	world_vp.size = Vector2i(480, 270)
+	world_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(world_vp)
 	game = Game.new()
-	add_child(game)
-	var pl := CanvasLayer.new()
-	pl.layer = 1
-	add_child(pl)
-	post = ColorRect.new()
+	world_vp.add_child(game)
+	# personaggi a 960x540 sullo stesso mondo, con la loro camera che copia quella del gioco
+	chars_vp = SubViewport.new()
+	chars_vp.size = Vector2i(960, 540)
+	chars_vp.transparent_bg = true
+	chars_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(chars_vp)
+	chars_cam = Camera3D.new()
+	chars_cam.cull_mask = 1 << (Hero.LAYER - 1)
+	chars_vp.add_child(chars_cam)
+	chars_cam.current = true
+	game.cam.cull_mask = 0xFFFFF & ~(1 << (Hero.LAYER - 1))
+	post = TextureRect.new()
+	post.texture = world_vp.get_texture()
 	post.set_anchors_preset(Control.PRESET_FULL_RECT)
+	post.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	post.stretch_mode = TextureRect.STRETCH_SCALE
+	post.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	post.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	post_mat = ShaderMaterial.new()
 	post_mat.shader = preload("res://shaders/post.gdshader")
@@ -38,7 +59,18 @@ func _ready() -> void:
 	post_mat.set_shader_parameter("palette", pal)
 	post_mat.set_shader_parameter("pal_size", pal.get_width())
 	post.material = post_mat
-	pl.add_child(post)
+	add_child(post)
+	var chars := TextureRect.new()
+	chars.texture = chars_vp.get_texture()
+	chars.set_anchors_preset(Control.PRESET_FULL_RECT)
+	chars.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	chars.stretch_mode = TextureRect.STRETCH_SCALE
+	chars.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	chars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chars_mat = ShaderMaterial.new()
+	chars_mat.shader = preload("res://shaders/chars.gdshader")
+	chars.material = chars_mat
+	add_child(chars)
 	ui = Ui.new()
 	ui.game = game
 	add_child(ui)
@@ -68,6 +100,9 @@ func _ready() -> void:
 		Engine.time_scale = G.arg_f("speed", 4.0)
 		Engine.physics_ticks_per_second = 60
 		Engine.max_physics_steps_per_frame = 16
+	if G.args.has("herosheet"):
+		_hero_sheet.call_deferred(str(G.args["herosheet"]))
+		return
 	if G.args.has("ui"):
 		ui.show_screen(str(G.args["ui"]))
 	elif G.bot or G.args.has("start") or test_mode:
@@ -77,7 +112,6 @@ func _ready() -> void:
 func apply_quality() -> void:
 	post_mat.set_shader_parameter("dither", 0.045 if G.quality == 1 else 0.0)
 	post_mat.set_shader_parameter("strength", 1.0 if G.quality == 1 else 0.0)
-	post.visible = G.quality == 1
 	game.world.air.amount = 60 if G.quality == 1 else 20
 
 
@@ -232,6 +266,10 @@ func _bot_report() -> void:
 
 func _process(delta: float) -> void:
 	t_total += delta
+	chars_cam.global_transform = game.cam.global_transform
+	chars_cam.fov = game.cam.fov
+	chars_cam.near = game.cam.near
+	chars_cam.far = game.cam.far
 	if game.mode == "run":
 		ui.update_hud(game, delta)
 	post_mat.set_shader_parameter("speed_lines", game.speed_lines())
@@ -276,8 +314,61 @@ func _test_step() -> void:
 func _shot() -> void:
 	shot_taken = true
 	var img := get_viewport().get_texture().get_image()
-	var scale := int(G.arg_f("shot-scale", 4.0))
+	var scale := int(G.arg_f("shot-scale", 2.0))
 	img.resize(img.get_width() * scale, img.get_height() * scale, Image.INTERPOLATE_NEAREST)
 	DirAccess.make_dir_recursive_absolute(shot_path.get_base_dir())
 	img.save_png(shot_path)
 	print("screenshot: ", shot_path)
+
+
+## Foglio dell'eroe (prove dello stile): fotogrammi della corsa da dietro, poi idle, salto, scivolata, planata
+## e la skin di fronte. Uso: godot --path . --always-on-top -- --herosheet=build/eroe.png [--skin=id]
+func _hero_sheet(path: String) -> void:
+	game.mode = "sheet"
+	game.wraith.visible = false
+	var hero := game.hero
+	var hp := hero.global_position
+	var shots := []
+	var frames := [["run", 0.0], ["run", 1.05], ["run", 2.1], ["run", 3.15], ["run", 4.2], ["run", 5.25],
+		["idle", 0.0], ["jump", 0.0], ["slide", 0.0], ["glide", 0.0], ["idle_front", 0.0], ["run_side", 0.0]]
+	for f in frames:
+		var st: String = f[0]
+		var cam_back := true
+		if st == "idle_front":
+			st = "idle"
+			cam_back = false
+		var side := st == "run_side"
+		if side:
+			st = "run"
+		if cam_back and not side:
+			game.cam.global_position = hp + Vector3(1.0, 1.5, 2.6)
+		elif side:
+			game.cam.global_position = hp + Vector3(2.8, 1.0, 0.0)
+		else:
+			game.cam.global_position = hp + Vector3(0.6, 1.1, -2.6)
+		game.cam.look_at(hp + Vector3(0, 0.75, 0))
+		game.cam.fov = 40.0
+		# lascia assestare molle e sfumature
+		for i in 40:
+			hero.phase = f[1] - (39 - i) * 0.0
+			hero.animate(1.0 / 60.0, st, 12.0 if st == "run" else 0.0, 0.0, 0.5)
+			if st == "run":
+				hero.phase = f[1]
+		chars_cam.global_transform = game.cam.global_transform
+		chars_cam.fov = game.cam.fov
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		var w := img.get_width()
+		var h := img.get_height()
+		var crop := img.get_region(Rect2i(w / 2 - h * 3 / 10, h / 10, h * 6 / 10, h * 8 / 10))
+		shots.append(crop)
+	var cw: int = shots[0].get_width()
+	var ch: int = shots[0].get_height()
+	var sheet := Image.create(cw * 6, ch * 2, false, Image.FORMAT_RGBA8)
+	for i in shots.size():
+		sheet.blit_rect(shots[i], Rect2i(0, 0, cw, ch), Vector2i((i % 6) * cw, (i / 6) * ch))
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	sheet.save_png(path)
+	print("foglio eroe: ", path)
+	get_tree().quit(0)

@@ -49,8 +49,10 @@ var game: Game
 func _ready() -> void:
 	layer = 5
 	_make_theme()
+	# interfaccia disegnata a 480x270 e raddoppiata (pixel uguali a quelli del mondo)
 	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.size = Vector2(480, 270)
+	root.scale = Vector2(2, 2)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = theme_ui
 	add_child(root)
