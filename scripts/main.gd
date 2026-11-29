@@ -266,8 +266,24 @@ func _bot_report() -> void:
 	get_tree().quit(0)
 
 
+var fps_t := 0.0
+var fps_min := 999.0
+var fps_sum := 0.0
+var fps_n := 0
+
+
 func _process(delta: float) -> void:
 	t_total += delta
+	if G.args.has("fps"):
+		fps_t += delta
+		if fps_t > 2.0:
+			fps_t = 0.0
+			var f := Engine.get_frames_per_second()
+			if t_total > 6.0:
+				fps_min = minf(fps_min, f)
+				fps_sum += f
+				fps_n += 1
+			print("FPS %d (min %d, media %.1f) bioma %d, %d m" % [f, fps_min, fps_sum / maxf(1.0, fps_n), game.cur_biome, int(game.dist)])
 	chars_cam.global_transform = game.cam.global_transform
 	chars_cam.fov = game.cam.fov
 	chars_cam.near = game.cam.near

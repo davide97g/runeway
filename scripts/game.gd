@@ -409,7 +409,7 @@ func _step(delta: float) -> void:
 	elif air:
 		air_t += delta
 		var g := GRAV
-		if powers.has("mantello") and vy < 0.0:
+		if powers.has("mantello") and vy < 0.0 and slide_t <= 0.0:
 			g = 9.0
 			vy = maxf(vy, -4.5)
 		vy -= g * delta
@@ -439,7 +439,7 @@ func _step(delta: float) -> void:
 			continue
 		match o.type:
 			"hurdle":
-				if y < 0.7:
+				if y < 0.6:
 					_hit(o, true)
 			"arch":
 				if slide_t <= 0.0 or y > 0.35:
@@ -545,6 +545,8 @@ func _hit(o: Dictionary, deadly: bool) -> void:
 		shake = 0.25
 		return
 	if deadly:
+		if bot:
+			print("urto: %s s0=%.1f s=%.1f y=%.2f slide=%.2f air=%s lane=%d x=%.2f v=%.1f" % [o.type, o.s0, s, y, slide_t, air, lane, x, speed])
 		_die("crash")
 		return
 	# inciampo: lo spettro si avvicina; il secondo inciampo ravvicinato ti fa prendere
@@ -798,13 +800,13 @@ func _bot_think(seg: Dictionary) -> void:
 			continue
 		match o.type:
 			"gap":
-				if d < 1.2 + speed * 0.03 and not air:
+				if d < 1.2 + speed * 0.03 and (not air or y < 0.4):
 					act_jump()
 			"narrow":
 				if not (o.lanes & (1 << lane)) and d < 1.2 and not air:
 					act_jump()
 			"hurdle":
-				if d < 0.6 + speed * 0.12 and not air:
+				if d < 0.6 + speed * 0.12 and (not air or y < 0.4):
 					act_jump()
 			"arch":
 				if d < speed * 0.3 and slide_t < 0.25:
