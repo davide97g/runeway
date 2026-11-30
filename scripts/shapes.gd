@@ -14,7 +14,7 @@ static func hood(r: float, drape: float, widen: float, segs := 22, rings := 14) 
 		var lat := PI * 0.5 - v * PI
 		for i in segs + 1:
 			var u := float(i) / segs
-			var lon := u * TAU
+			var lon := u * TAU + PI  # la cucitura della mesh davanti (coperta dal viso), non dietro
 			var d := Vector3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon))
 			var p := d * r
 			# dietro (z>0) e in basso: la stoffa ricade verso le spalle e si allarga

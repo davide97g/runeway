@@ -13,6 +13,7 @@ global uniform vec3 light_pos;
 global uniform vec4 light_col;
 global uniform float light_rad;
 
+uniform float mip_bias = 0.6;
 uniform sampler2D tex : source_color, filter_nearest_mipmap, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform vec2 uv_scale = vec2(1.0);
@@ -34,7 +35,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 c = texture(tex, UV) * tint * COLOR;
+	vec4 c = texture(tex, UV, mip_bias) * tint * COLOR;
 	if (c.a < alpha_cut) discard;
 	float d = dot(wnorm, normalize(sun_dir));
 	float band = d > 0.35 ? 1.0 : (d > -0.1 ? 0.82 : 0.66);

@@ -8,6 +8,7 @@ global uniform float fog_far;
 global uniform float fog_max;
 global uniform vec4 ambient;
 
+uniform float mip_bias = 0.5;
 uniform sampler2D tex : source_color, filter_nearest_mipmap, repeat_disable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float bob = 0.0;
@@ -33,7 +34,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 c = texture(tex, UV) * tint * COLOR;
+	vec4 c = texture(tex, UV, mip_bias) * tint * COLOR;
 	if (c.a < 0.5) discard;
 	vec3 col = mix(c.rgb * ambient.rgb, c.rgb, emission);
 	float f = smoothstep(fog_near, fog_far, vdist) * fog_max * fog_mul;

@@ -154,16 +154,12 @@ func build(s: Dictionary) -> void:
 	var hood := MeshInstance3D.new()
 	hood.mesh = Shapes.hood(0.3, 0.2, 0.42)
 	var hm := _toon(s.cloak.lightened(0.04))
-	hm.set_shader_parameter("tex", _hood_tex(s))
-	hm.set_shader_parameter("use_tex", 1.0)
 	hood.material_override = hm
 	hood.position = Vector3(0, 0.27, 0.06)
 	head.add_child(hood)
-	# cucitura impunturata al centro (puntini chiari) e fascia di luce sul bordo basso
-	for j in 7:
-		var a4 := -0.2 + j * 0.27
-		_ball(head, 0.016, Vector3(0, 0.27 + sin(a4) * 0.31, 0.06 + cos(a4) * 0.31), s.trim.lightened(0.2), Vector3.ONE, 6)
-
+	# luce morbida in alto sul cappuccio (niente cucitura scura: sembrava una serratura)
+	var hl := _ball(head, 0.12, Vector3(-0.06, 0.47, 0.17), s.cloak.lightened(0.14), Vector3(1.6, 0.35, 1.0), 14)
+	hl.rotation.x = -0.6
 	# ciuffi di capelli che spuntano ai lati
 	for k in [-1, 1]:
 		_ball(head, 0.07, Vector3(k * 0.24, 0.13, -0.1), s.hair, Vector3(0.7, 1.2, 0.8), 10)
@@ -196,7 +192,6 @@ func build(s: Dictionary) -> void:
 	_ball(head, 0.012, Vector3(0, 0.12, -0.31), Color("e08a8a"), Vector3(1.6, 0.8, 0.6), 8)  # boccuccia
 	# punta del cappuccio che ciondola
 	# pieghe e cucitura dietro: il cappuccio non è una palla
-	_ball(head, 0.05, Vector3(0, 0.33, 0.3), s.cloak.darkened(0.14), Vector3(0.4, 3.4, 0.5), 10)
 	for k in [-1, 1]:
 		var fold := _ball(head, 0.045, Vector3(k * 0.16, 0.12, 0.27), s.cloak.darkened(0.1), Vector3(0.45, 2.6, 0.5), 10)
 		fold.rotation.z = k * 0.45
@@ -205,10 +200,12 @@ func build(s: Dictionary) -> void:
 	# punta morbida che ricade indietro e ciondola (tubo affusolato curvo)
 	hood_tip = _pivot(head, Vector3(0, 0.5, 0.2))
 	var tipm := MeshInstance3D.new()
-	tipm.mesh = Shapes.tube(Shapes.bend(Vector3.ZERO, Vector3(0, 0.5, 1).normalized(), Vector3(0.15, -1, 0.35).normalized(), 0.46), 0.1, 0.022)
+	# la punta ricade di lato (non a metà schiena), col pompon in fondo
+	var tip_pts := Shapes.bend(Vector3.ZERO, Vector3(0.2, 0.6, 1).normalized(), Vector3(0.75, -0.55, 0.3).normalized(), 0.34)
+	tipm.mesh = Shapes.tube(tip_pts, 0.1, 0.025)
 	tipm.material_override = _toon(s.cloak)
 	hood_tip.add_child(tipm)
-	_ball(hood_tip, 0.045, Vector3(0.05, -0.2, 0.36), s.trim, Vector3.ONE, 10)  # pompon
+	_ball(hood_tip, 0.045, tip_pts[-1], s.trim, Vector3.ONE, 10)  # pompon
 	# corona
 	crown = _pivot(head, Vector3(0, 0.4, 0.05))
 	_accessory(s)
@@ -473,8 +470,22 @@ func _p(key: String, target: float, rate: float, dt: float) -> float:
 	return cur
 
 
-## Posa del frame. st: run, jump, slide, fall, stumble, idle, caught, glide
+var step_acc := 0.0
+
+
+## Posa del frame. st: run, jump, slide, fall, stumble, idle, caught, glide.
+## Con G.anim_step = 1 le pose cambiano a 12 fps (come un'animazione disegnata); la posizione resta fluida.
 func animate(delta: float, st: String, speed: float, turn_lean: float, air_t: float) -> void:
+	if G.anim_step == 0:
+		_pose(delta, st, speed, turn_lean, air_t)
+		return
+	step_acc += delta
+	if step_acc >= 1.0 / 12.0 or st != state:
+		_pose(step_acc, st, speed, turn_lean, air_t)
+		step_acc = 0.0
+
+
+func _pose(delta: float, st: String, speed: float, turn_lean: float, air_t: float) -> void:
 	if st != state:
 		state = st
 		t_state = 0.0

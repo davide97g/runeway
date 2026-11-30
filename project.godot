@@ -26,6 +26,7 @@ window/size/window_height_override=810
 window/stretch/mode="viewport"
 window/stretch/aspect="keep"
 window/stretch/scale_mode="fractional"
+window/per_pixel_transparency/allowed=true
 
 [gui]
 

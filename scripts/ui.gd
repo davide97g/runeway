@@ -478,8 +478,8 @@ func _build_shop(root: Control) -> void:
 	var c := _screen(root, "shop")
 	var p := _panel(c)
 	p.set_anchors_preset(Control.PRESET_CENTER)
-	p.position = Vector2(-150, -124)
-	p.custom_minimum_size = Vector2(300, 248)
+	p.position = Vector2(90, 11)  # centrato (coordinate 480x270)
+	p.custom_minimum_size = Vector2(300, 0)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 4)
 	p.add_child(vb)
@@ -581,8 +581,8 @@ func _build_options(root: Control) -> void:
 	var c := _screen(root, "options")
 	var p := _panel(c)
 	p.set_anchors_preset(Control.PRESET_CENTER)
-	p.position = Vector2(-120, -100)
-	p.custom_minimum_size = Vector2(240, 200)
+	p.position = Vector2(120, 19)  # centrato (coordinate 480x270)
+	p.custom_minimum_size = Vector2(240, 0)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 5)
 	p.add_child(vb)
@@ -624,6 +624,13 @@ func _build_options(root: Control) -> void:
 		Sfx.apply_volume()
 		G.save())
 	hb.add_child(a)
+	var an := _button("", Callable())
+	an.text = "Animazione: fluida" if G.anim_step == 0 else "Animazione: a passi"
+	an.pressed.connect(func():
+		G.anim_step = 1 - G.anim_step
+		an.text = "Animazione: fluida" if G.anim_step == 0 else "Animazione: a passi"
+		G.save())
+	vb.add_child(an)
 	vb.add_child(_label("Nick per la classifica (facoltativo)"))
 	var le := LineEdit.new()
 	le.text = G.nick
@@ -655,7 +662,7 @@ func _build_pause(root: Control) -> void:
 	c.add_child(dim)
 	var vb := VBoxContainer.new()
 	vb.set_anchors_preset(Control.PRESET_CENTER)
-	vb.position = Vector2(-60, -40)
+	vb.position = Vector2(180, 95)  # centrato (coordinate 480x270)
 	vb.custom_minimum_size = Vector2(120, 0)
 	vb.add_theme_constant_override("separation", 5)
 	c.add_child(vb)
@@ -670,7 +677,7 @@ func _build_over(root: Control) -> void:
 	var c := _screen(root, "over")
 	var p := _panel(c)
 	p.set_anchors_preset(Control.PRESET_CENTER)
-	p.position = Vector2(-110, -96)
+	p.position = Vector2(130, 39)  # centrato (coordinate 480x270)
 	p.custom_minimum_size = Vector2(220, 192)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 3)

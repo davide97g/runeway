@@ -5,6 +5,7 @@ extends Node3D
 ## si avvicina quando inciampi. Stesso strato di rendering dell'eroe. Avanti = -Z locale.
 
 const TOON := preload("res://shaders/toon.gdshader")
+const LAYER := 3   # strato di rendering dello spettro (camera tutta sua)
 
 var cloak_mat: ShaderMaterial
 var arms: Array = []
@@ -170,7 +171,7 @@ func _ready() -> void:
 
 func _set_layer(n: Node) -> void:
 	if n is VisualInstance3D:
-		(n as VisualInstance3D).layers = 1 if n.has_meta("world") else 1 << (Hero.LAYER - 1)
+		(n as VisualInstance3D).layers = 1 if n.has_meta("world") else 1 << (LAYER - 1)
 	for c in n.get_children():
 		_set_layer(c)
 

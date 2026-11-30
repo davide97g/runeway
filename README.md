@@ -47,6 +47,12 @@ Godot 4.7, GDScript, export web single-threaded per itch.io.
 
 ## Come è fatto
 
+- **Pixel stabili** (`scripts/main.gd`, `_compose`): la camera di base è morbida (`game.rig`); la camera vera
+  aggancia al pixel gli spostamenti laterali e verticali alla distanza dell'eroe, e il resto sub-pixel sposta
+  l'immagine ingrandita. Eroe e spettro hanno strati e camere tutti loro, fisse rispetto al personaggio:
+  la forma cambia solo con l'animazione, lo strato va dove il personaggio sta sullo schermo. Le texture hanno i
+  mipmap (nearest) con un piccolo bias, i cartoncini stanno su una griglia di 1/16 m. Opzioni:
+  "Animazione: a passi" mette le pose a 12 fps (la posizione resta fluida). `?nostable` spegne tutto, per i confronti.
 - **Mondo 3D a 480x270** (SubViewport) ingrandito a pixel netti. Post-processo (`shaders/post.gdshader`): tavolozza di
   118 colori presa dal concept e dal riferimento chibi (`tools/palette.py`), più un retino ordinato leggero.
 - **Personaggi** (eroe e spettro) in uno strato a parte, sempre a 480x270, che condivide il mondo. Hanno contorno
@@ -75,10 +81,18 @@ godot --path .                                                   # gioca
 godot --headless --path . -- --bot --fast --mute --quit-after=300   # il bot corre da solo (riassunto in console)
 godot --headless --path . -- --bot --fast --mute --runs=7 --quit-after=900   # 7 corse, una skin per corsa
 godot --headless --path . -- --test --bot --fast --mute --quit-after=90      # prova i 5 potenziamenti
-godot --path . --always-on-top -- --herosheet=build/eroe.png [--skin=volpe] [--wraith]   # foglio delle pose
-tools/shots.sh; tools/compare.sh                                 # screenshot dei biomi e confronto col concept
 mkdir -p build/web && godot --headless --path . --export-release Web build/web/index.html
-itch/shots.sh                                                    # copertina e screenshot itch (agent-browser)
+```
+
+Le catture (screenshot, fogli delle pose, strisce) non aprono finestre: il gioco gira nella build web dentro
+Chrome senza finestra (agent-browser) e manda le immagini a `tools/capture_server.py`, che le scrive in `build/`.
+(Una finestra fuori schermo non basta su macOS: viene riportata sullo schermo, e ridotta a icona smette di disegnare.)
+
+```sh
+tools/capture.sh "herosheet=build/eroe.png&mute&fresh"           # foglio delle pose (anche &skin=volpe, &wraith)
+tools/shots.sh; tools/compare.sh                                 # biomi, titolo, guardaroba e confronto col concept
+tools/strips.sh                                                  # stabilità dei pixel: strisce e GIF prima/dopo + misure
+itch/shots.sh                                                    # copertina e screenshot itch
 tools/prompts.sh [nome...] && uv run --with pillow --with numpy python tools/process.py   # rigenera le immagini
 uv run --with numpy python tools/music.py                        # rigenera la musica
 ```
@@ -86,7 +100,7 @@ uv run --with numpy python tools/music.py                        # rigenera la m
 Parametri (riga di comando dopo `--` o nell'URL web):
 - `bot`, `fast` + `speed=`, `mute`, `fresh` (senza salvataggio)
 - `seed=`, `biome=0..3`, `skin=`, `power=`, `start`, `test`, `runs=`
-- `quit-after=`, `shot=` + `shot-at=`, `stumble`
+- `quit-after=`, `shot=` + `shot-at=`, `stumble`, `strip=` + `strip-action=`, `nostable`, `freeze`, `still`, `anim=0..1`
 - `ui=wardrobe|shop|options`, `cover`, `herosheet=`, `wraith`, `fps`, `quality=0..1`, `bank=`
 
 Storia delle versioni in `VERSIONI.md`, pagina itch in `itch/page.md`, crediti in `CREDITS.md`.

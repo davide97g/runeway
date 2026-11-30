@@ -22,6 +22,7 @@ var music_vol := 0.7
 var sfx_vol := 0.8
 var quality := 1         # 0 bassa, 1 alta
 var nick := ""
+var anim_step := 0     # 0 animazione fluida, 1 pose a 12 fps (la posizione resta fluida)
 
 # --- Biomi --------------------------------------------------------------------------------------------------
 const BIOMES := ["valle", "montagna", "caverna", "ponti"]
@@ -85,6 +86,8 @@ func _ready() -> void:
 		skin = str(args["skin"])
 	if args.has("quality"):
 		quality = int(args["quality"])
+	if args.has("anim"):
+		anim_step = int(args["anim"])
 	if args.has("bank"):
 		bank = int(args["bank"])
 
@@ -144,6 +147,7 @@ func load_save() -> void:
 	quality = int(d.get("quality", 1))
 	nick = str(d.get("nick", ""))
 	muted = bool(d.get("muted", false))
+	anim_step = int(d.get("anim_step", 0))
 	if not owned_skins.has("apprendista"):
 		owned_skins.append("apprendista")
 
@@ -153,7 +157,7 @@ func save() -> void:
 		return
 	var d := {"bank": bank, "best_score": best_score, "best_dist": best_dist, "runs": total_runs, "skin": skin,
 		"owned": owned_skins, "upgrades": upgrades, "headstarts": headstarts, "music": music_vol, "sfx": sfx_vol,
-		"quality": quality, "nick": nick, "muted": muted}
+		"quality": quality, "nick": nick, "muted": muted, "anim_step": anim_step}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(d))

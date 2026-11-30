@@ -20,6 +20,7 @@ var world: World
 var hero: Hero
 var wraith: Wraith
 var cam: Camera3D
+var rig: Node3D            # camera "di base", morbida: main ne ricava la camera vera agganciata ai pixel
 
 var mode := "title"   # title, shop, run, dead
 var seg_i := 0
@@ -88,6 +89,8 @@ func _ready() -> void:
 	cam.far = 900.0
 	add_child(cam)
 	cam.current = true
+	rig = Node3D.new()
+	add_child(rig)
 	_make_fx()
 	bot = G.bot
 	var first_biome := int(G.arg_f("biome", 0)) % 4
@@ -308,14 +311,14 @@ func _physics_process(delta: float) -> void:
 			title_t += delta
 			hero.animate(delta, "idle", 0.0, 0.0, 0.0)
 			_place_camera_title(delta, false)
-			world.follow(cam, hero.global_position.y, delta)
+			world.follow(rig, hero.global_position.y, delta)
 			_light()
 		"run":
 			if alive:
 				_step(delta)
 			else:
 				_dead_step(delta)
-			world.follow(cam, track.ground_y(track.segs[seg_i], clampf(s, 0.0, track.segs[seg_i].len)), delta)
+			world.follow(rig, track.ground_y(track.segs[seg_i], clampf(s, 0.0, track.segs[seg_i].len)), delta)
 			_light()
 
 
@@ -344,10 +347,10 @@ func _place_camera_title(delta: float, instant: bool) -> void:
 		target = hp + Vector3(1.6 + a * 4.0, 1.05, -5.2)
 		look = hp + Vector3(2.4, 1.45, 0.0)
 	if instant:
-		cam.global_position = target
+		rig.global_position = target
 	else:
-		cam.global_position = cam.global_position.lerp(target, minf(1.0, delta * 3.0))
-	cam.look_at(look)
+		rig.global_position = rig.global_position.lerp(target, minf(1.0, delta * 3.0))
+	rig.look_at(look)
 	cam.fov = 55.0
 
 
@@ -382,6 +385,8 @@ func _step(delta: float) -> void:
 		slow_t -= delta
 		v *= 0.75
 	speed = lerpf(speed, v, minf(1.0, delta * 4.0))
+	if G.args.has("freeze"):
+		speed = 0.0  # solo per le prove di stabilità: si corre sul posto
 	s += speed * delta
 	dist += speed * delta
 	seg_i -= track.ensure(path_d())
@@ -602,7 +607,7 @@ func _dead_step(delta: float) -> void:
 			wraith.reach = minf(1.0, wraith.reach + delta * 2.0)
 			_place_wraith(delta)
 	# camera ferma che guarda
-	cam.look_at(hero.position + Vector3(0, 0.8, 0))
+	rig.look_at(hero.position + Vector3(0, 0.8, 0))
 	_shake(delta)
 	if dead_t > 1.6 and mode == "run":
 		mode = "dead"
@@ -719,8 +724,8 @@ func _camera(delta: float, seg: Dictionary, p: Vector3) -> void:
 	var back := 3.5
 	var up := 1.95
 	var want := base - fwd * back + Vector3(0, up, 0)
-	cam.global_position = cam.global_position.lerp(want, minf(1.0, delta * (9.0 + speed * 0.6)))
-	cam.look_at(base + fwd * 9.0 + Vector3(0, 0.45, 0))
+	rig.global_position = rig.global_position.lerp(want, minf(1.0, delta * (9.0 + speed * 0.6)))
+	rig.look_at(base + fwd * 9.0 + Vector3(0, 0.45, 0))
 	var fov_t := 60.0 + (9.0 if powers.has("iper") else 0.0) + clampf((speed - 10.0) * 0.4, 0.0, 5.0)
 	cam.fov = lerpf(cam.fov, fov_t, minf(1.0, delta * 4.0))
 	_shake(delta)
@@ -729,7 +734,7 @@ func _camera(delta: float, seg: Dictionary, p: Vector3) -> void:
 func _shake(delta: float) -> void:
 	if shake > 0.0:
 		shake = maxf(0.0, shake - delta)
-		cam.global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.4
+		rig.global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.4
 
 
 func _place_wraith(delta: float) -> void:

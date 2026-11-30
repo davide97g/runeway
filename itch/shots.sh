@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 OUT="$PWD/itch/out/screenshots"
 PORT=5242
 SES=runeway-shots
-export AGENT_BROWSER_HEADED=1 # il Chromium senza finestra (rendering software) regge male il WebGL
+unset AGENT_BROWSER_HEADED # Chrome senza finestra: niente si apre sullo schermo
 mkdir -p "$OUT" build/web
 godot --headless --path . --export-release Web build/web/index.html >/dev/null 2>&1
 (cd build/web && python3 -m http.server $PORT >/dev/null 2>&1) &
@@ -17,7 +17,7 @@ ab() { agent-browser --session $SES "$@" >/dev/null; }
 
 ab set viewport 1280 720 1
 ab open "http://localhost:$PORT/?cover&mute&fresh"
-sleep 10
+sleep 15
 ab screenshot "$PWD/build/cover-raw.png"
 # 630x500: ritaglio attorno a logo ed eroe
 uv run --with pillow python - <<'PY'
@@ -36,7 +36,7 @@ n=2
 for b in "0 valle" "1 montagna" "2 caverna" "3 ponti"; do
   set -- $b
   ab open "http://localhost:$PORT/?mute&fresh&bot&biome=$1&seed=$((11 + $1))"
-  sleep 16
+  sleep 25
   ab screenshot "$OUT/0$n-$2.png"
   n=$((n + 1))
 done

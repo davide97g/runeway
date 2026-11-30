@@ -65,6 +65,7 @@ func _make_mats() -> void:
 	M.banner = Mats.color(Color("f4ead2"))
 	M.lantern = Mats.color(Color("fadc82"), 1.0)
 	M.vine = Mats.color(Color("4f9a3e"))
+	M.flag2 = Mats.color(Color("9cc47a"))
 	M.ceiling = Mats.color(Color("2f4f5c"))
 	M.stal = Mats.color(Color("3d6470"))
 	M.leaf = Mats.color(Color("7fcf5a"))
@@ -120,6 +121,8 @@ func _add_seg(o: Vector3, h: int, length: float, first: bool) -> void:
 	seg.turn = _pick_turn(h)
 	seg.d0 = gen_d
 	seg.first = first
+	# lato verso cui proseguiva il segmento prima della curva: lì niente quinte grandi vicino all'inizio
+	seg.avoid = 0.0 if first else -float(segs[-1].turn)
 	# bioma: si cambia alla curva quando il bioma è durato abbastanza
 	seg.new_biome = false
 	if not first and biome_acc >= BIOME_LEN:
@@ -640,7 +643,7 @@ func _build_obstacles(seg: Dictionary, mb: MB) -> void:
 						for k in 7:
 							var fx := -3.0 + k
 							var fp: Vector3 = p + seg.r * fx + Vector3(0, 1.6, 0)
-							mb.obox(M.banner if k % 2 == 0 else M.moss, fp, seg.d, seg.r, Vector3(0.6, 0.8, 0.06))
+							mb.obox(M.banner if k % 2 == 0 else M.flag2, fp, seg.d, seg.r, Vector3(0.6, 0.8, 0.06))
 					2:
 						for k in 9:
 							var fx2 := -3.2 + k * 0.8
@@ -833,7 +836,7 @@ func _card(seg: Dictionary, name: String, s: float, x: float, y: float, h: float
 	seg.node.add_child(c)
 	var p: Vector3 = seg.o + seg.d * s + seg.r * x
 	p.y = ground_y(seg, clampf(s, 0.0, seg.len)) + y
-	c.position = p
+	c.position = (p * 16.0).round() / 16.0  # sulla griglia di 1/16 m: niente tremolio tra i cartoncini
 
 
 ## Bagliore additivo: fascio di luce (verticale, guarda il sentiero) o pozza di luce a terra.
@@ -905,8 +908,10 @@ func _build_cards(seg: Dictionary) -> void:
 	match b:
 		0:
 			for k in n:
-				var s := rng.randf_range(30.0 if seg.first else 0.0, L)
+				var s := rng.randf_range(30.0 if seg.first else 20.0, L - 20.0)
 				var side := -1.0 if rng.randf() < 0.5 else 1.0
+				if s < 45.0 and side == seg.avoid:
+					side = -side
 				# alberi vicini sotto la strada rialzata, chiome all'altezza del sentiero
 				_card(seg, "tree", s, side * rng.randf_range(7.0, 16.0), rng.randf_range(-13.0, -7.0), rng.randf_range(15.0, 20.0), 0.0, 0.25)
 			_edge_foliage(seg, 0.85, ["ferns", "flowers", "bush", "flowers"], 3.5)
@@ -920,14 +925,14 @@ func _build_cards(seg: Dictionary) -> void:
 				var side := -1.0 if rng.randf() < 0.5 else 1.0
 				_card(seg, "island", rng.randf_range(0, L), side * rng.randf_range(40.0, 90.0), rng.randf_range(25.0, 45.0), rng.randf_range(12.0, 20.0), 1.5)
 			if rng.randf() < 0.7:
-				var side2 := -1.0 if rng.randf() < 0.5 else 1.0
+				var side2: float = -seg.avoid if seg.avoid != 0.0 else (-1.0 if rng.randf() < 0.5 else 1.0)
 				_waterfall(seg, rng.randf_range(10, L - 10), side2 * rng.randf_range(26.0, 40.0), rng.randf_range(-2.0, 6.0), 40.0, 5.0)
 		1:
 			var wall_side = -1.0 if seg.h != 2 else 1.0
 			_edge_foliage(seg, 0.0, ["ferns", "flowers"], 4.5)
 			for k in int(L / 18.0):
 				var s := rng.randf_range(0, L)
-				_card(seg, "pine", s, wall_side * rng.randf_range(5.5, 8.0), rng.randf_range(10.0, 18.0), rng.randf_range(6.0, 9.0), 0.0, 0.2)
+				_card(seg, "pine", s, wall_side * rng.randf_range(10.0, 14.0), rng.randf_range(18.0, 24.0), rng.randf_range(5.0, 7.0), 0.0, 0.2)
 			for k in 3:
 				_card(seg, "spire", rng.randf_range(0, L), -wall_side * rng.randf_range(35.0, 120.0), rng.randf_range(-40.0, -25.0), rng.randf_range(45.0, 75.0))
 			if rng.randf() < 0.5:

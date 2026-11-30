@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Screenshot di ogni bioma dal gioco vero, accanto alla tavola del concept: build/confronto-<bioma>.png
 cd "$(dirname "$0")/.."
-tools/shots.sh "${1:-10}" >/dev/null
+tools/shots.sh "${1:-10}" >/dev/null  # senza finestre (Chrome senza finestra)
 uv run --with pillow python - <<'PY'
 from PIL import Image
 pairs = [("01-gameplay", 0), ("02-montagna", 1), ("04-caverna", 2), ("03-ponti", 3)]

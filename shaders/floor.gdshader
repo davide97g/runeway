@@ -38,8 +38,12 @@ void fragment() {
 	float w = sin(q.x * 0.31 + TIME * speed) + sin(q.y * 0.23 - TIME * speed * 0.7) + sin((q.x + q.y) * 0.11 + TIME * speed * 0.4);
 	vec3 col = w > 1.4 ? c3.rgb : (w > -0.6 ? c1.rgb : c2.rgb);
 	if (deep.a > 0.0) {
-		float k = smoothstep(4.0, 70.0, r);
-		col = mix(col, deep.rgb, floor(k * 4.0) / 4.0 * 0.85);
+		// lago: increspature fini a tre toni, scuro al largo, chiaro vicino al sentiero
+		vec2 q2 = floor(wpos.xz * 1.1);
+		float w2 = sin(q2.x * 0.55 + q2.y * 0.2 + TIME * 1.1) + sin(q2.y * 0.47 - q2.x * 0.15 - TIME * 0.8);
+		col = w2 > 1.1 ? c3.rgb : (w2 > -0.3 ? c1.rgb : c2.rgb);
+		float k = smoothstep(3.0, 32.0, r);
+		col = mix(col, deep.rgb, floor(k * 5.0) / 5.0 * 0.9);
 		// increspature: anelli lenti attorno a punti fissi
 		vec2 cell = floor(wpos.xz / 9.0);
 		vec2 cc = (cell + 0.5) * 9.0;
@@ -54,7 +58,7 @@ void fragment() {
 		col = mix(col, vec3(1.0, 1.0, 0.95), tw * shimmer);
 	}
 	if (use_tex > 0.0) {
-		vec3 t = texture(tex, wpos.xz * 0.06).rgb;
+		vec3 t = texture(tex, wpos.xz * 0.06, 0.6).rgb;
 		col = mix(col, t, use_tex);
 	}
 	float f = smoothstep(fog_near, fog_far, vdist) * fog_max;
