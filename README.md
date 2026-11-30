@@ -27,8 +27,9 @@ Godot 4.7, GDScript, export web single-threaded per itch.io.
 - **Bottega**: si allungano le durate dei potenziamenti (5 livelli). Si compra lo Slancio iniziale (parti in
   ipervelocità, tasto E).
 - **Guardaroba**: 7 skin con le rune (Apprendista, Ramingo d'autunno, Mago delle stelle, Custode della brina,
-  Druido del rovo, Cappuccio di volpe, Cavaliere d'oro). Cambiano colori e accessori del modello: corona, orecchie,
-  coda, cristallo, scia.
+  Druido del rovo, Cappuccio di volpe, Cavaliere d'oro). Cambiano la sfumatura del cubetto, la scia e un
+  accessorio: foglia d'acero, cappello di stelle, corona di ghiaccio, germoglio, orecchie e coda di volpe, elmo
+  col pennacchio. Il cristallo in testa c'è sempre.
 - **Classifica della serie** (`scripts/scores.gd`, gioco `runeway`): sul web, a ogni fine corsa. Il nick è facoltativo
   (Opzioni) e la classifica pubblica è anonima.
 - **Salvataggio** in `user://runeway.save`: rune, record, skin, potenziamenti, opzioni.
@@ -47,34 +48,40 @@ Godot 4.7, GDScript, export web single-threaded per itch.io.
 
 ## Come è fatto
 
-- **Pixel stabili** (`scripts/main.gd`, `_compose`): la camera di base è morbida (`game.rig`); la camera vera
-  aggancia al pixel gli spostamenti laterali e verticali alla distanza dell'eroe, e il resto sub-pixel sposta
-  l'immagine ingrandita. Eroe e spettro hanno strati e camere tutti loro, fisse rispetto al personaggio:
-  la forma cambia solo con l'animazione, lo strato va dove il personaggio sta sullo schermo. Le texture hanno i
-  mipmap (nearest) con un piccolo bias, i cartoncini stanno su una griglia di 1/16 m. Opzioni:
-  "Animazione: a passi" mette le pose a 12 fps (la posizione resta fluida). `?nostable` spegne tutto, per i confronti.
-- **Mondo 3D a 480x270** (SubViewport) ingrandito a pixel netti. Post-processo (`shaders/post.gdshader`): tavolozza di
-  118 colori presa dal concept e dal riferimento chibi (`tools/palette.py`), più un retino ordinato leggero.
-- **Personaggi** (eroe e spettro) in uno strato a parte, sempre a 480x270, che condivide il mondo. Hanno contorno
-  colorato di 1 pixel, tavolozza e luce a tre toni (`shaders/chars.gdshader`, `shaders/toon.gdshader`).
-- **L'eroe** (`scripts/hero.gd`) è un modello chibi fatto di sfere, capsule e forme morbide (`scripts/shapes.gd`):
-  - cappuccio di stoffa che ricade sulle spalle con la punta che ciondola;
-  - corona di fiori;
-  - mantello a tre toni con la fodera (`shaders/cloth.gdshader`).
-  - Animazione nel codice: molle, schiacciamento e allungamento, battito di ciglia, respiro.
-- **Lo spettro**: `scripts/wraith.gd`.
+- **Stile vinile giocattolo** (prototipo approvato in `../runeway-toy`, concept in `concept/toy/`): tutto è fatto
+  di cubi arrotondati, sfere, coni morbidi, gemme a facce e anelli di plastica con la sfumatura di colore nei
+  vertici (`scripts/kit.gd`). Shader unico `shaders/toy.gdshader`: luce che avvolge, riflesso caldo sul bordo,
+  ondeggiamento del fogliame, rune che girano e saltellano nella MultiMesh, e un retino che fa sparire piano le
+  cose che arrivano addosso alla camera (archi, rami, muretti; non eroe e spettro).
+- **Render**: 3D alla risoluzione vera della finestra, renderer Compatibility (va sul web), MSAA 2x, ombre morbide
+  del sole, nebbia, bagliore, colori più saturi (`scripts/world.gd`). L'interfaccia è disegnata su 480x270 e
+  ingrandita dallo stretch `canvas_items` (testo nitido a ogni misura). Qualità bassa (Opzioni): niente MSAA,
+  ombre e bagliore, 3D al 75%, meno nuvole, particelle e animaletti.
 - **Il sentiero** (`scripts/track.gd`):
   - rettilinei tra curve a 90°, solo verso nord, est e ovest, così non si sovrappone mai;
-  - generato davanti al giocatore e buttato dietro;
-  - mesh con le texture in pixel art; quinte dipinte su cartoncini a profondità vere, che si avvicinano mentre corri.
-- **Ambiente** (`scripts/world.gd`): panorama su un cilindro attorno alla camera, piano di chiome, nubi o lago,
-  nebbia e luce per bioma.
+  - generato davanti al giocatore e buttato dietro; la generazione (ostacoli, rune, potenziamenti) usa solo il
+    suo generatore, le decorazioni uno per pezzo;
+  - costruito a pezzi di 20 m in una coda di lavori con al massimo 3 ms per fotogramma (niente scatti); i pezzi
+    fermi diventano una mesh sola per materiale (`Kit.Merge`), le cose vive sono nodi leggeri animati solo vicino
+    al giocatore (pulcini, rane, uccellini, isole che galleggiano, anelli e medaglioni che girano, schiuma).
+  - Ogni ostacolo ha la stessa geometria di gioco di prima e un modello giocattolo: tronco, arco di viti,
+    corda con le bandierine, stalattiti, casse, massi, cristalli, buchi e assi mancanti.
+- **Ambiente** (`scripts/world.gd`): cielo a sfumatura, nebbia, sole e luce di riempimento per bioma con la
+  dissolvenza; mare di nuvole (MultiMesh che si ripete a celle) o lago turchese; aria per bioma (petali, neve,
+  lucciole, foglie), farfalle e uccellini attorno alla camera.
+- **L'eroe** (`scripts/hero.gd`): cubetto di vinile con il cristallo in testa (che fa un po' di luce), occhi
+  incavati, braccine e piedini a salsicciotto, un accessorio per skin. Animazione a molle (`Kit.Spring`):
+  falcata, schiacciamento, cristallo e accessorio in ritardo, ciglia, salto con anticipo, atterraggio con lo
+  sbuffo, scivolata, planata col mantellino del vento, inciampo, caduta, presa, respiro da fermo.
+- **Lo spettro** (`scripts/wraith.gd`): cubo viola con i denti storti che masticano e le corna di rovo.
+- **Oggetti** (`scripts/props.gd`, `scripts/fx.gd`): runa, potenziamenti, animaletti, nuvole; bolla iridescente,
+  cascate, lago, scintille, pop della runa presa. Le icone dell'interfaccia sono gli stessi giocattoli 3D
+  fotografati una volta in piccole SubViewport (`scripts/icons.gd`).
 - **Gioco** (`scripts/game.gd`): corsa, collisioni nelle coordinate del sentiero, poteri, spettro, camera, bot.
-  `scripts/ui.gd` è l'interfaccia, `scripts/main.gd` collega tutto (input, screenshot, prove).
+  `scripts/ui.gd` è l'interfaccia (font Lilita One, pannelli e bottoni tondi), `scripts/main.gd` collega tutto
+  (input, velo per spettro vicino e ipervelocità, screenshot, prove).
 - **Musica** generata da `tools/music.py`: arpa, liuto, flauto, tappeto, tamburo a cornice, campanelle; un giro per
   bioma e uno per il titolo. Gli effetti sono sintetizzati all'avvio (`scripts/sfx.gd`).
-- **Immagini** con Codex: prompt in `tools/prompts.sh`, generazione con `tools/gen.sh`. `tools/process.py` le passa
-  ai pixel veri: magenta trasparente, griglia nativa, tavolozza, texture ripetibili, panorami cuciti.
 
 ```sh
 godot --path .                                                   # gioca
@@ -84,23 +91,23 @@ godot --headless --path . -- --test --bot --fast --mute --quit-after=90      # p
 mkdir -p build/web && godot --headless --path . --export-release Web build/web/index.html
 ```
 
-Le catture (screenshot, fogli delle pose, strisce) non aprono finestre: il gioco gira nella build web dentro
+Le catture (screenshot, fogli delle pose) non aprono finestre: il gioco gira nella build web dentro
 Chrome senza finestra (agent-browser) e manda le immagini a `tools/capture_server.py`, che le scrive in `build/`.
 (Una finestra fuori schermo non basta su macOS: viene riportata sullo schermo, e ridotta a icona smette di disegnare.)
 
 ```sh
 tools/capture.sh "herosheet=build/eroe.png&mute&fresh"           # foglio delle pose (anche &skin=volpe, &wraith)
+tools/capture.sh "herosheet=build/skin.png&mute&fresh&skins"     # tutte le skin
 tools/shots.sh; tools/compare.sh                                 # biomi, titolo, guardaroba e confronto col concept
-tools/strips.sh                                                  # stabilità dei pixel: strisce e GIF prima/dopo + misure
 itch/shots.sh                                                    # copertina e screenshot itch
-tools/prompts.sh [nome...] && uv run --with pillow --with numpy python tools/process.py   # rigenera le immagini
 uv run --with numpy python tools/music.py                        # rigenera la musica
 ```
 
 Parametri (riga di comando dopo `--` o nell'URL web):
 - `bot`, `fast` + `speed=`, `mute`, `fresh` (senza salvataggio)
 - `seed=`, `biome=0..3`, `skin=`, `power=`, `start`, `test`, `runs=`
-- `quit-after=`, `shot=` + `shot-at=`, `stumble`, `strip=` + `strip-action=`, `nostable`, `freeze`, `still`, `anim=0..1`
-- `ui=wardrobe|shop|options`, `cover`, `herosheet=`, `wraith`, `fps`, `quality=0..1`, `bank=`
+- `quit-after=`, `shot=` + `shot-at=`, `stumble`, `freeze`, `anim=0..1`
+- `ui=wardrobe|shop|options`, `cover`, `herosheet=` (+ `skins`, `wraith`), `fps` (fps, frame peggiore, lavori in
+  coda), `quality=0..1`, `bank=`
 
 Storia delle versioni in `VERSIONI.md`, pagina itch in `itch/page.md`, crediti in `CREDITS.md`.

@@ -2,14 +2,15 @@
 
 | Asset | Autore | Licenza |
 |---|---|---|
-| Concept, texture, quinte dipinte, panorami, copertina del titolo (`concept/`, `assets/tex`, `assets/cards`, `assets/pano`, `assets/ui`) | generati con Codex (OpenAI, image generation) su prompt di Davide (`tools/prompts.sh`, riferimenti in `concept/ref/`), poi ridotti a pixel veri con `tools/process.py` | del progetto |
-| Pixel Operator e Pixel Operator 8 (font) | Jayvee Enaguas (HarvettFox96), https://notabug.org/HarvettFox96/ttf-pixeloperator | CC0 (`assets/fonts/LICENSE-PixelOperator.txt`) |
+| Concept (`concept/`, `concept/toy/`) | generati con Codex (OpenAI, image generation) su prompt di Davide, solo come riferimento: nel gioco non c'è nessuna immagine | del progetto |
+| Lilita One (font) | Juan Montoreano, https://fonts.google.com/specimen/Lilita+One | SIL Open Font License 1.1 (`assets/fonts/LICENSE-LilitaOne.txt`) |
 
-Eroe, Spettro dei Rovi, rune, icone dei potenziamenti e geometria del sentiero sono costruiti nel codice
-(`scripts/hero.gd`, `scripts/wraith.gd`, `scripts/shapes.gd`, `scripts/icons.gd`, `scripts/track.gd`).
+Eroe, Spettro dei Rovi, i quattro mondi, ostacoli, rune, potenziamenti, animaletti e le icone dell'interfaccia sono
+giocattoli 3D costruiti nel codice (`scripts/kit.gd`, `scripts/props.gd`, `scripts/hero.gd`, `scripts/wraith.gd`,
+`scripts/track.gd`, `scripts/world.gd`, `scripts/icons.gd`), nessuna texture.
 Musica (`assets/audio/*.ogg`) generata da `tools/music.py`; effetti sonori sintetizzati in `scripts/sfx.gd`.
 Nessun campione o asset esterno oltre al font.
 
 Gioco ispirato a Temple Run (2011, Imangi Studios): nessun nome, personaggio, grafica o musica del gioco originale.
-Il secondo riferimento di stile (`concept/ref/stile2-chibi.png`) è servito solo per colori, ombreggiatura e livello
-di dettaglio.
+Lo stile vinile segue un prototipo fatto apposta (`../runeway-toy`) e una foto di riferimento di giocattoli
+(`concept/toy/ref/`), usata solo per materiali e luce.
