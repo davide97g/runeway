@@ -40,6 +40,8 @@ var t := 0.0
 var butterflies: Array = []
 var birds: Array = []
 var ground_y := 0.0
+var warm: Node3D       # shader speciali disegnati nei primi fotogrammi: niente scatto quando compaiono
+var warm_n := 8
 
 
 func _ready() -> void:
@@ -100,6 +102,15 @@ func _ready() -> void:
 	air.emission_box_extents = Vector3(16, 5, 16)
 	air.scale_amount_curve = Kit.pop_curve()
 	add_child(air)
+	warm = Node3D.new()
+	add_child(warm)
+	var q := Kit.ball(0.5, Color.WHITE, Color.WHITE, Vector3.ONE, 6, 4)
+	for m in [Fx.water_mat(), Fx.waterfall_mat(), Fx.bubble_mat(Color.WHITE), Fx.glow_mat(Color("d8ff8a"), 2.2), Props.cloud_mat()]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = q
+		mi.material_override = m
+		mi.scale = Vector3.ONE * 0.02
+		warm.add_child(mi)
 	for i in 9:
 		_butterfly(i)
 	for i in 6:
@@ -278,6 +289,11 @@ func follow(cam: Node3D, gy: float, delta: float) -> void:
 		blend = minf(1.0, blend + delta / 2.5)
 		_apply()
 	var cp := cam.global_position
+	if warm_n > 0:
+		warm_n -= 1
+		warm.global_position = cp - cam.global_basis.z * 2.0
+		if warm_n == 0:
+			warm.queue_free()
 	var fy: float = gy + float(look.floor_y)
 	var drift := fmod(t * 0.6, CLOUD_CELL)
 	clouds.global_position = Vector3(snappedf(cp.x, CLOUD_CELL) + drift, fy - 2.0, snappedf(cp.z, CLOUD_CELL))
