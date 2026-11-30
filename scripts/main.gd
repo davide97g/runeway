@@ -24,6 +24,7 @@ var test_powers := []
 
 func _ready() -> void:
 	add_to_group("quality")
+	get_viewport().size_changed.connect(_res_scale)
 	_setup_input()
 	Icons.setup(self)
 	game = Game.new()
@@ -97,13 +98,27 @@ func done() -> void:
 		get_tree().quit(0)
 
 
+## Tetto ai pixel del 3D: su uno schermo Retina il canvas arriva a 7 milioni di pixel e con MSAA la GPU
+## non ce la fa (scatti fino a 67 ms nel Chrome di Davide). Il 3D si disegna al massimo a ~2,2 milioni di
+## pixel (1920x1080 circa) e si ingrandisce; l'interfaccia resta a piena risoluzione.
+const MAX_3D_PX := 2_200_000.0
+
+
+func _res_scale() -> void:
+	var vp := get_viewport()
+	var sz := Vector2(vp.get_visible_rect().size) * vp.get_final_transform().get_scale()
+	var px := maxf(1.0, sz.x * sz.y)
+	var cap := clampf(sqrt(MAX_3D_PX / px), 0.4, 1.0)
+	vp.scaling_3d_scale = cap * (1.0 if G.quality == 1 else 0.75)
+
+
 ## Qualità: alta = MSAA 2x, ombre, bagliore, tutta la vita; bassa = niente MSAA né ombre, 3D al 75%,
 ## meno nuvole, particelle e animaletti.
 func apply_quality() -> void:
 	var hi := G.quality == 1
 	var vp := get_viewport()
 	vp.msaa_3d = Viewport.MSAA_2X if hi else Viewport.MSAA_DISABLED
-	vp.scaling_3d_scale = 1.0 if hi else 0.75
+	_res_scale()
 	game.world.apply_quality()
 	game.track.life = 1.0 if hi else 0.5
 	if game.hero.glow:
