@@ -450,7 +450,7 @@ func _shot() -> void:
 
 
 ## Foglio dell'eroe (prove dello stile): fotogrammi della corsa da dietro, poi idle, salto, scivolata, planata
-## e la skin di fronte. Uso: godot --path . --always-on-top -- --herosheet=build/eroe.png [--skin=id]
+## e la skin di fronte. Uso: tools/capture.sh "herosheet=build/eroe.png&mute&fresh" (anche &skin=id, &wraith)
 func _hero_sheet(path: String) -> void:
 	game.mode = "sheet"
 	game.wraith.visible = false
