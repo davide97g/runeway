@@ -68,6 +68,9 @@ var aura: MeshInstance3D
 var bubble: MeshInstance3D
 var wind: CPUParticles3D
 var burst: CPUParticles3D
+var sparkle: CPUParticles3D
+var pops: Array = []
+var look_y := 0.0
 
 # bot
 var bot := false
@@ -99,86 +102,103 @@ func _ready() -> void:
 
 
 func _make_fx() -> void:
-	trail = CPUParticles3D.new()
-	trail.amount = 40
-	trail.lifetime = 0.6
-	trail.local_coords = false
+	var dot := Kit.ball(0.07, Color.WHITE, Color(0.86, 0.86, 0.92), Vector3.ONE, 8, 5)
+	# scia: palline del colore della skin o del potere
+	trail = Kit.puffs(dot, Fx.glow_mat(Color.WHITE, 0.6), 40, 0.6)
 	trail.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	trail.emission_sphere_radius = 0.3
 	trail.gravity = Vector3(0, 0.4, 0)
 	trail.initial_velocity_max = 0.3
 	trail.scale_amount_min = 0.6
-	trail.scale_amount_max = 1.2
-	var c := Curve.new()
-	c.add_point(Vector2(0, 1))
-	c.add_point(Vector2(1, 0))
-	trail.scale_amount_curve = c
-	var q := QuadMesh.new()
-	q.size = Vector2(0.12, 0.12)
-	trail.mesh = q
-	trail.material_override = _unique_color(Color.WHITE)
-	trail.emitting = false
+	trail.scale_amount_max = 1.3
+	trail.scale_amount_curve = Kit.pop_curve()
 	add_child(trail)
+	# calamita: anello azzurro a terra che gira, con le palline in orbita
 	aura = MeshInstance3D.new()
-	var aq := QuadMesh.new()
-	aq.size = Vector2(4.5, 4.5)
-	aq.orientation = PlaneMesh.FACE_Y
-	aura.mesh = aq
-	aura.material_override = Mats.glow(Color(0.55, 0.85, 1.0), 0.8, 1, 0.5)
+	var _pfmg: ArrayMesh = Kit.cached("aura")
+	if _pfmg == null:
+		var mg := Kit.Merge.new()
+		mg.add(Kit.s_torus(0.04, 40, 4), Kit.xf(Vector3.ZERO, Vector3.ZERO, Vector3.ONE * 2.1), Color("c8f0ff"), Color("5ab8ff"), null)
+		for k in 6:
+			var a := TAU * k / 6.0
+			mg.ball(Kit.xf(Vector3(cos(a), 0.15, sin(a)) * 2.1, Vector3.ZERO, Vector3.ONE * 0.13), Color("ffffff"), Color("8ad8ff"), null, 8, 5)
+		_pfmg = Kit.store("aura", mg)
+	aura.mesh = _pfmg
+	aura.material_override = Kit.m({"rough": 0.3, "rim": 0.2, "glow": 0.9, "fade": false})
+	aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	aura.visible = false
 	add_child(aura)
+	# invincibilità: bolla di sapone dorata
 	bubble = MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 1.15
-	sm.height = 2.3
-	sm.radial_segments = 12
-	sm.rings = 6
-	bubble.mesh = sm
-	bubble.material_override = Mats.glow(Color(0.98, 0.9, 0.55), 1.0, 2, 0.4)
+	bubble.mesh = Kit.ball(1.25, Color.WHITE, Color.WHITE, Vector3.ONE, 24, 14)
+	bubble.material_override = Fx.bubble_mat(Color(0.98, 0.9, 0.55))
+	bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bubble.visible = false
 	add_child(bubble)
-	wind = CPUParticles3D.new()
-	wind.amount = 50
-	wind.lifetime = 0.35
-	wind.local_coords = false
+	# ipervelocità: righe di vento che arrivano addosso
+	wind = Kit.puffs(Kit.capsule(0.025, 1.2, Color.WHITE, Color(0.9, 1.0, 0.97)), Fx.glow_mat(Color(0.92, 1.0, 0.97), 0.8), 50, 0.35)
 	wind.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	wind.emission_box_extents = Vector3(5, 3, 1)
 	wind.gravity = Vector3.ZERO
-	wind.initial_velocity_min = 0.0
-	wind.initial_velocity_max = 0.0
-	var wq := QuadMesh.new()
-	wq.size = Vector2(0.04, 0.04)
-	wind.mesh = wq
-	wind.material_override = _unique_color(Color(0.95, 1.0, 0.98))
-	wind.emitting = false
+	wind.particle_flag_align_y = true
 	add_child(wind)
-	burst = CPUParticles3D.new()
-	burst.amount = 24
-	burst.lifetime = 0.6
+	# esplosione di palline colorate (potere preso, ostacolo rotto, inciampo)
+	burst = Kit.puffs(Kit.ball(0.1, Color.WHITE, Color(0.86, 0.86, 0.92), Vector3.ONE, 8, 5), Fx.glow_mat(Color.WHITE), 24, 0.6)
 	burst.one_shot = true
 	burst.explosiveness = 1.0
-	burst.local_coords = false
 	burst.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	burst.emission_sphere_radius = 0.5
 	burst.initial_velocity_min = 3.0
 	burst.initial_velocity_max = 6.0
 	burst.gravity = Vector3(0, -6, 0)
-	var bq := QuadMesh.new()
-	bq.size = Vector2(0.14, 0.14)
-	burst.mesh = bq
-	burst.material_override = _unique_color(Color.WHITE)
-	burst.emitting = false
+	burst.scale_amount_curve = Kit.pop_curve()
 	add_child(burst)
+	# runa presa: scintille azzurre e la runa che si gonfia e sparisce (pop)
+	sparkle = Kit.puffs(Kit.ball(0.06, Color("e6fbff"), Color("8fdcff"), Vector3.ONE, 6, 4), Fx.glow_mat(Color("9fe6ff"), 2.0), 14, 0.5)
+	sparkle.one_shot = true
+	sparkle.explosiveness = 1.0
+	sparkle.spread = 180.0
+	sparkle.initial_velocity_min = 2.0
+	sparkle.initial_velocity_max = 3.5
+	sparkle.gravity = Vector3(0, -4, 0)
+	add_child(sparkle)
+	var pop_mat := Kit.m({"rough": 0.2, "rim": 0.3, "glow": 0.9, "fade": false})
+	for i in 6:
+		var pm := MeshInstance3D.new()
+		pm.mesh = Props.rune()
+		pm.material_override = pop_mat
+		pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pm.visible = false
+		add_child(pm)
+		pops.append({"n": pm, "t": 1.0})
 
 
-func _unique_color(c: Color) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = Mats.WORLD
-	m.set_shader_parameter("tex", Mats.flat_tex(Color.WHITE))
-	m.set_shader_parameter("tint", c)
-	m.set_shader_parameter("emission", 1.0)
-	m.set_shader_parameter("fog_mul", 0.3)
-	return m
+func _pop_rune(p: Vector3) -> void:
+	var best: Dictionary = pops[0]
+	for q in pops:
+		if q.t > best.t:
+			best = q
+	best.t = 0.0
+	var n: MeshInstance3D = best.n
+	n.global_position = p
+	n.rotation = Vector3(0, cam_yaw, 0)
+	n.visible = true
+	sparkle.global_position = p
+	sparkle.restart()
+	sparkle.emitting = true
+
+
+func _pops(delta: float) -> void:
+	for q in pops:
+		if q.t >= 1.0:
+			continue
+		q.t += delta / 0.22
+		var n: MeshInstance3D = q.n
+		n.scale = Vector3.ONE * (1.25 + q.t * 1.6) * (1.0 - q.t * q.t * 0.8)
+		n.position.y += delta * 3.0
+		n.rotation.y += delta * 12.0
+		if q.t >= 1.0:
+			n.visible = false
 
 
 func reset(first_biome := 0) -> void:
@@ -312,19 +332,14 @@ func _physics_process(delta: float) -> void:
 			hero.animate(delta, "idle", 0.0, 0.0, 0.0)
 			_place_camera_title(delta, false)
 			world.follow(rig, hero.global_position.y, delta)
-			_light()
 		"run":
 			if alive:
 				_step(delta)
 			else:
 				_dead_step(delta)
 			world.follow(rig, track.ground_y(track.segs[seg_i], clampf(s, 0.0, track.segs[seg_i].len)), delta)
-			_light()
-
-
-func _light() -> void:
-	RenderingServer.global_shader_parameter_set("light_pos", hero.crystal_pos())
-	RenderingServer.global_shader_parameter_set("light_col", hero.skin.crystal)
+	_pops(delta)
+	cam.global_transform = rig.global_transform
 
 
 func _place_camera_title(delta: float, instant: bool) -> void:
@@ -338,14 +353,15 @@ func _place_camera_title(delta: float, instant: bool) -> void:
 	var target: Vector3
 	var look: Vector3
 	if G.args.has("cover"):
-		target = hp + Vector3(0.9, 1.0, -3.6)
-		look = hp + Vector3(0.0, 1.25, 0.0)
+		target = hp + Vector3(0.9, 1.3, -4.4)
+		look = hp + Vector3(0.0, 1.45, 0.0)
 	elif close:
-		target = hp + Vector3(0.75 + a, 0.85, -2.9)
-		look = hp + Vector3(0.95, 0.75, 0.0)
+		target = hp + Vector3(0.9 + a, 1.1, -3.6)
+		look = hp + Vector3(1.05, 0.85, 0.0)
 	else:
-		target = hp + Vector3(1.6 + a * 4.0, 1.05, -5.2)
-		look = hp + Vector3(2.4, 1.45, 0.0)
+		target = hp + Vector3(1.9 + a * 4.0, 1.35, -6.0)
+		look = hp + Vector3(2.6, 1.55, 0.0)
+	track.player_d = s
 	if instant:
 		rig.global_position = target
 	else:
@@ -390,6 +406,7 @@ func _step(delta: float) -> void:
 	s += speed * delta
 	dist += speed * delta
 	seg_i -= track.ensure(path_d())
+	track.player_d = path_d()
 	# curve
 	if powers.has("iper") and s >= seg.len - 1.5:
 		pending_turn = seg.turn
@@ -484,6 +501,8 @@ func _step(delta: float) -> void:
 	elif slow_t > 0.0:
 		st = "stumble"
 	turn_lean = lerpf(turn_lean, (tx - x) * 0.3, minf(1.0, delta * 8.0))
+	hero.air = y
+	hero.cape_on = powers.has("mantello")
 	hero.animate(delta, st, speed, turn_lean, air_t)
 	var p: Vector3 = track.pos(seg, clampf(s, -Track.PAD, seg.len + Track.PAD), x, y)
 	p.y = _ground_at(seg, s) + y
@@ -560,6 +579,7 @@ func _hit(o: Dictionary, deadly: bool) -> void:
 	# inciampo: lo spettro si avvicina; il secondo inciampo ravvicinato ti fa prendere
 	stats.stumbles += 1
 	hero.bump()
+	wraith.chomp()
 	shake = 0.35
 	Sfx.play("stumble", 0.8)
 	_burst(hero.position + Vector3(0, 0.6, 0), Color("c8c0a8"))
@@ -588,6 +608,9 @@ func _die(kind: String) -> void:
 	fall_v = seg.d * speed * 0.6
 	trail.emitting = false
 	wind.emitting = false
+	hero.cape_on = false
+	if kind != "fall":
+		wraith.chomp()
 	Sfx.play({"fall": "fall", "crash": "crash", "caught": "caught"}[kind], 0.9)
 	shake = 0.5 if kind != "fall" else 0.1
 
@@ -660,6 +683,7 @@ func _collect(seg: Dictionary, delta: float) -> void:
 func _take_rune(seg: Dictionary, i: int) -> void:
 	var r: Dictionary = seg.runes[i]
 	r.taken = true
+	_pop_rune(r.p)
 	track.hide_rune(seg, i)
 	runes += 2 if powers.has("doppio") else 1
 	Sfx.play("rune", 0.5)
@@ -677,7 +701,7 @@ func _start_power(id: String, dur: float) -> void:
 
 func _burst(p: Vector3, c: Color) -> void:
 	burst.global_position = p
-	(burst.material_override as ShaderMaterial).set_shader_parameter("tint", c)
+	burst.material_override = Fx.glow_mat(c, 0.8)
 	burst.restart()
 	burst.emitting = true
 
@@ -690,7 +714,7 @@ func _effects(delta: float, p: Vector3) -> void:
 	var tc: Color = hero.skin.trail
 	if any:
 		tc = G.POWERS[powers.keys()[-1]].col
-	(trail.material_override as ShaderMaterial).set_shader_parameter("tint", tc)
+	trail.material_override = Fx.glow_mat(tc, 0.6)
 	aura.visible = powers.has("magnete")
 	if aura.visible:
 		aura.global_position = p + Vector3(0, 0.05, 0)
@@ -699,14 +723,14 @@ func _effects(delta: float, p: Vector3) -> void:
 		aura.scale = Vector3(k, 1, k)
 	bubble.visible = powers.has("scudo") or (grace > 0.0 and fmod(run_time, 0.2) < 0.1)
 	if bubble.visible:
-		bubble.global_position = p + Vector3(0, 0.9 if slide_t <= 0.0 else 0.5, 0)
+		bubble.global_position = p + Vector3(0, 0.95 if slide_t <= 0.0 else 0.55, 0)
+		var wob := 1.0 + sin(run_time * 9.0) * 0.03
+		bubble.scale = Vector3(wob, 2.0 - wob, wob)
 	wind.emitting = powers.has("iper")
 	if wind.emitting:
 		wind.global_position = cam.global_position - cam.global_basis.z * 3.0
 		wind.global_basis = cam.global_basis
 		wind.gravity = cam.global_basis.z * 160.0
-	var post_speed := 1.0 if powers.has("iper") else 0.0
-	RenderingServer.global_shader_parameter_set("wind", 1.0 + post_speed)
 
 
 func speed_lines() -> float:
@@ -716,16 +740,23 @@ func speed_lines() -> float:
 
 
 func _camera(delta: float, seg: Dictionary, p: Vector3) -> void:
+	# come nel prototipo: dietro e sopra, morbida; alle curve gira con la sua velocità
 	var yaw: float = atan2(-seg.d.x, -seg.d.z)
 	cam_yaw = lerp_angle(cam_yaw, yaw, minf(1.0, delta * 5.0))
 	var fwd := Vector3(-sin(cam_yaw), 0, -cos(cam_yaw))
-	var base: Vector3 = track.pos(seg, clampf(s, -Track.PAD, seg.len + Track.PAD), x * 0.55, 0.0)
-	base.y = lerpf(base.y, p.y, 0.5)
-	var back := 3.5
-	var up := 1.95
-	var want := base - fwd * back + Vector3(0, up, 0)
-	rig.global_position = rig.global_position.lerp(want, minf(1.0, delta * (9.0 + speed * 0.6)))
-	rig.look_at(base + fwd * 9.0 + Vector3(0, 0.45, 0))
+	var base: Vector3 = track.pos(seg, clampf(s, -Track.PAD, seg.len + Track.PAD), x * 0.6, 0.0)
+	base.y = lerpf(base.y, p.y, 0.35)
+	var want := base - fwd * 4.7 + Vector3(0, 2.35, 0)
+	# di lato e avanti segue svelta, in altezza più piano (salti, scale)
+	var cur := rig.global_position
+	var k := minf(1.0, delta * (9.0 + speed * 0.6))
+	var ky := minf(1.0, delta * 5.0)
+	if cur.distance_to(want) > 30.0:
+		cur = want
+		look_y = base.y + 1.05
+	rig.global_position = Vector3(lerpf(cur.x, want.x, k), lerpf(cur.y, want.y, ky), lerpf(cur.z, want.z, k))
+	look_y = lerpf(look_y, base.y + 1.05, ky)
+	rig.look_at(Vector3(base.x, look_y, base.z) + fwd * 8.0)
 	var fov_t := 60.0 + (9.0 if powers.has("iper") else 0.0) + clampf((speed - 10.0) * 0.4, 0.0, 5.0)
 	cam.fov = lerpf(cam.fov, fov_t, minf(1.0, delta * 4.0))
 	_shake(delta)
@@ -745,7 +776,7 @@ func _place_wraith(delta: float) -> void:
 	# di lato e un po' più basso quando è vicino: si vede alle spalle senza coprire l'eroe
 	var side := -1.0 if x > 0.5 else 1.0
 	var near := clampf(1.0 - (chase_gap - CHASE_NEAR) / 6.0, 0.0, 1.0) if alive else 0.3
-	var p := track.pos(sg, ss, x + side * 1.6 * near, 0.2 - 0.25 * near + sin(run_time * 3.0) * 0.08)
+	var p := track.pos(sg, ss, x + side * 1.6 * near, -0.1 * near)
 	wraith.position = wraith.position.lerp(p, minf(1.0, delta * 10.0)) if wraith.position.distance_to(p) < 6.0 else p
 	wraith.rotation.y = lerp_angle(wraith.rotation.y, atan2(-sg.d.x, -sg.d.z), minf(1.0, delta * 6.0))
 	wraith.visible = chase_gap < CHASE_FAR - 1.0 or not alive

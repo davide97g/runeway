@@ -1,106 +1,168 @@
 class_name World
 extends Node3D
-## Ambiente: panorama lontano (cilindro attorno alla camera), piano sotto il sentiero (chiome, nubi, lago),
-## nebbia, luce e colori per bioma con dissolvenza, polline / lucciole nell'aria.
+## Ambiente giocattolo (valori del prototipo runeway-toy): cielo a sfumatura, nebbia, sole caldo con le ombre
+## morbide, luce di riempimento lilla, bagliore, colori più saturi. Per bioma cambiano cielo, nebbia, luce e quello
+## che c'è sotto (mare di nuvole o lago turchese), con la stessa dissolvenza di prima.
+## Vita attorno alla camera: aria (petali, neve, lucciole, foglie), farfalle, uccellini in volo.
 
-const PANOS := ["res://assets/pano/forest.png", "res://assets/pano/mountain.png", "res://assets/pano/cave.png", "res://assets/pano/sky.png"]
-
-# per bioma: nebbia, vicino, lontano, massimo, ambiente, ombra, piano (y, c1, c2, c3, texture), raggio luce, aria
+# per bioma: cielo (alto, orizzonte, sotto), nebbia, sole, riempimento, ambiente, bagliore, piano, aria
 const LOOK := [
-	{"fog": Color(0.84, 0.91, 0.88), "near": 35.0, "far": 230.0, "max": 0.8, "amb": Color(1.0, 1.0, 0.98),
-		"shadow": Color(0.66, 0.76, 0.74), "floor_y": -26.0, "f1": Color("9cb57a"), "f2": Color("7e9c78"), "f3": Color("c4d39a"),
-		"ftex": 0.75, "light": 3.0, "air": Color("ffe680"), "sun": Vector3(0.45, 0.8, 0.35)},
-	{"fog": Color(0.9, 0.94, 0.95), "near": 30.0, "far": 210.0, "max": 0.85, "amb": Color(1.04, 1.02, 0.98),
-		"shadow": Color(0.7, 0.76, 0.8), "floor_y": -30.0, "f1": Color("eef2f0"), "f2": Color("d6e4ea"), "f3": Color("fff8ea"),
-		"ftex": 0.0, "light": 3.0, "air": Color("ffffff"), "sun": Vector3(-0.4, 0.75, 0.5)},
-	{"fog": Color(0.42, 0.76, 0.78), "near": 22.0, "far": 170.0, "max": 0.6, "amb": Color(1.0, 1.04, 1.04),
-		"shadow": Color(0.55, 0.62, 0.8), "floor_y": -1.4, "f1": Color("3fbfbd"), "f2": Color("2a8f99"), "f3": Color("b4f5ea"),
-		"ftex": 0.0, "light": 7.0, "air": Color("b4ffe6"), "sun": Vector3(0.2, 0.9, -0.3)},
-	{"fog": Color(0.87, 0.93, 0.97), "near": 40.0, "far": 260.0, "max": 0.8, "amb": Color(1.04, 1.03, 1.0),
-		"shadow": Color(0.7, 0.78, 0.84), "floor_y": -58.0, "f1": Color("f4f6ee"), "f2": Color("d8e6ee"), "f3": Color("fffaee"),
-		"ftex": 0.0, "light": 3.0, "air": Color("ffffff"), "sun": Vector3(0.3, 0.8, 0.5)},
+	{"top": Color("7f9cff"), "hor": Color("ffd6c8"), "gnd": Color("f2b9c4"), "fog": Color("ffc8c4"), "dens": 0.0045,
+		"sun": Color("fff0dc"), "sun_e": 1.6, "fill": Color("c9b8ff"), "fill_e": 0.3, "amb": 0.26, "glow": 0.55,
+		"floor_y": -14.0, "cloud": Color("ffffff"), "lake": 0.0, "air": 0, "exp": 0.84},
+	{"top": Color("86a8ff"), "hor": Color("eae6ff"), "gnd": Color("dcd8f4"), "fog": Color("dcd6ff"), "dens": 0.0045,
+		"sun": Color("fff6e8"), "sun_e": 1.65, "fill": Color("b8c8ff"), "fill_e": 0.35, "amb": 0.28, "glow": 0.5,
+		"floor_y": -18.0, "cloud": Color("f4f6ff"), "lake": 0.0, "air": 1, "exp": 0.82},
+	{"top": Color("1e1240"), "hor": Color("4a2c74"), "gnd": Color("2a1a50"), "fog": Color("3e2868"), "dens": 0.022,
+		"sun": Color("d8c4ff"), "sun_e": 0.85, "fill": Color("60e0d0"), "fill_e": 0.45, "amb": 0.55, "glow": 0.9,
+		"floor_y": -1.42, "cloud": Color("8a70c0"), "lake": 1.0, "air": 2, "exp": 1.0},
+	{"top": Color("6fa8ff"), "hor": Color("ffe2c8"), "gnd": Color("f8d0c8"), "fog": Color("ffd8cc"), "dens": 0.004,
+		"sun": Color("fff0dc"), "sun_e": 1.6, "fill": Color("c9b8ff"), "fill_e": 0.3, "amb": 0.26, "glow": 0.55,
+		"floor_y": -30.0, "cloud": Color("fff8f4"), "lake": 0.0, "air": 3, "exp": 0.84},
 ]
+const CLOUD_CELL := 48.0
+const CLOUD_N := 7
 
-var pano: MeshInstance3D
-var pano_mat: ShaderMaterial
-var floor_mi: MeshInstance3D
-var floor_mat: ShaderMaterial
 var env: Environment
+var sky_mat: ProceduralSkyMaterial
+var sun: DirectionalLight3D
+var fill: DirectionalLight3D
+var clouds: MultiMeshInstance3D
+var cloud_mat: ShaderMaterial
+var lake: MeshInstance3D
 var air: CPUParticles3D
+var air_kind := -1
 var cur := 0
 var target := 0
 var blend := 1.0
-var tops := []
 var look := {}
+var t := 0.0
+var butterflies: Array = []
+var birds: Array = []
+var ground_y := 0.0
 
 
 func _ready() -> void:
 	var we := WorldEnvironment.new()
 	env = Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var sky := Sky.new()
+	sky_mat = ProceduralSkyMaterial.new()
+	sky_mat.sun_angle_max = 0.0
+	sky_mat.sky_curve = 0.12
+	sky.sky_material = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_sky_affect = 0.0
+	env.glow_enabled = true
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.2
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.35
+	env.adjustment_contrast = 1.14
 	we.environment = env
 	add_child(we)
-	# panorama
-	pano = MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 480.0
-	cm.bottom_radius = 480.0
-	cm.height = 520.0
-	cm.radial_segments = 48
-	cm.rings = 1
-	cm.cap_top = false
-	cm.cap_bottom = false
-	pano.mesh = cm
-	pano_mat = ShaderMaterial.new()
-	pano_mat.shader = preload("res://shaders/pano.gdshader")
-	pano_mat.set_shader_parameter("reps", 3.0)
-	pano.material_override = pano_mat
-	pano.extra_cull_margin = 16384.0
-	add_child(pano)
-	for p in PANOS:
-		var im: Image = (load(p) as Texture2D).get_image()
-		var acc := Color(0, 0, 0)
-		for x in range(0, im.get_width(), 8):
-			acc += im.get_pixel(x, 1)
-		acc /= float(im.get_width() / 8)
-		tops.append(acc)
-	# piano sotto
-	floor_mi = MeshInstance3D.new()
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48, 32, 0)
+	sun.shadow_enabled = true
+	sun.shadow_blur = 2.5
+	sun.shadow_bias = 0.1
+	sun.shadow_normal_bias = 2.6
+	sun.directional_shadow_max_distance = 45.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	add_child(sun)
+	fill = DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-20, -150, 0)
+	add_child(fill)
+	# mare di nuvole: un motivo che si ripete ogni CLOUD_CELL metri, spostato a scatti di una cella (invisibile)
+	cloud_mat = Kit.m({"rough": 0.95, "rim": 0.22, "glow": 0.25, "fade": false, "albedo": Color.WHITE, "tag": "sea"})
+	clouds = MultiMeshInstance3D.new()
+	clouds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	clouds.material_override = cloud_mat
+	clouds.extra_cull_margin = 400.0
+	add_child(clouds)
+	_cloud_sea(CLOUD_N)
+	# lago della caverna
+	lake = MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(700, 700)
-	floor_mi.mesh = pm
-	floor_mat = ShaderMaterial.new()
-	floor_mat.shader = preload("res://shaders/floor.gdshader")
-	floor_mat.set_shader_parameter("tex", load("res://assets/tex/leaves.png"))
-	floor_mi.material_override = floor_mat
-	floor_mi.extra_cull_margin = 16384.0
-	add_child(floor_mi)
-	# aria: polline al sole, lucciole in caverna
+	pm.size = Vector2(500, 500)
+	lake.mesh = pm
+	lake.material_override = Fx.water_mat()
+	lake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lake.extra_cull_margin = 400.0
+	add_child(lake)
+	# aria e animaletti
 	air = CPUParticles3D.new()
-	air.amount = 90
-	air.lifetime = 4.0
 	air.local_coords = false
 	air.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	air.emission_box_extents = Vector3(18, 6, 18)
-	air.gravity = Vector3(0, 0.05, 0)
-	air.initial_velocity_min = 0.1
-	air.initial_velocity_max = 0.5
-	air.direction = Vector3(0.3, 0.2, 0.1)
-	air.spread = 180.0
-	var q := QuadMesh.new()
-	q.size = Vector2(0.13, 0.13)
-	air.mesh = q
-	var sc := Curve.new()
-	sc.add_point(Vector2(0, 0))
-	sc.add_point(Vector2(0.2, 1))
-	sc.add_point(Vector2(0.8, 1))
-	sc.add_point(Vector2(1, 0))
-	air.scale_amount_curve = sc
-	air.material_override = Mats.color(Color("f4f0c8"), 1.0)
+	air.emission_box_extents = Vector3(16, 5, 16)
+	air.scale_amount_curve = Kit.pop_curve()
 	add_child(air)
+	for i in 9:
+		_butterfly(i)
+	for i in 6:
+		_bird(i)
 	set_biome(0, true)
+
+
+func _cloud_sea(n: int) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 7
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = Kit.ball(1.0, Color.WHITE, Color("e8d6ee"), Vector3.ONE, 12, 7)
+	var per := 4
+	mm.instance_count = n * n * per
+	var i := 0
+	for gx in n:
+		for gz in n:
+			for k in per:
+				var p := Vector3((gx - n * 0.5) * CLOUD_CELL, 0, (gz - n * 0.5) * CLOUD_CELL)
+				# lo stesso motivo in ogni cella: così lo scatto di una cella non si vede
+				r.seed = 7 + k
+				p += Vector3(r.randf_range(0, CLOUD_CELL), r.randf_range(-2.0, 1.5), r.randf_range(0, CLOUD_CELL))
+				var s := r.randf_range(7.0, 13.0)
+				mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(s, s * 0.5, s)), p))
+				i += 1
+	clouds.multimesh = mm
+
+
+func _butterfly(i: int) -> void:
+	var b := Node3D.new()
+	add_child(b)
+	var cols := [Color("ff8fc0"), Color("9fd8ff"), Color("fff07a"), Color("c9a0ff")]
+	var c: Color = cols[i % cols.size()]
+	var wings: Array[Node3D] = []
+	var mt := Kit.m({"rough": 0.5, "rim": 0.2, "fade": false})
+	for k in [-1, 1]:
+		var w := Node3D.new()
+		w.rotation.y = 0.0 if k > 0 else PI
+		b.add_child(w)
+		Kit.put(w, Props.butterfly_wing(c), Vector3.ZERO, mt, Vector3.ZERO, false)
+		wings.append(w)
+	Kit.put(b, Props.butterfly_body(), Vector3.ZERO, mt, Vector3.ZERO, false)
+	b.visible = false
+	butterflies.append({"n": b, "wings": wings, "ph": randf() * TAU, "a": Vector3.ZERO, "w": randf_range(0.7, 1.3), "on": false})
+
+
+func _bird(i: int) -> void:
+	var b := Node3D.new()
+	add_child(b)
+	var mt := Kit.m({"rough": 0.5, "rim": 0.2, "fade": false})
+	Kit.put(b, Props.bird_body(), Vector3.ZERO, mt, Vector3.ZERO, false)
+	var wings: Array[Node3D] = []
+	for k in [-1, 1]:
+		var w := Node3D.new()
+		w.position = Vector3(k * 0.1, 0.05, 0)
+		w.rotation.y = 0.0 if k > 0 else PI
+		b.add_child(w)
+		Kit.put(w, Props.bird_wing(), Vector3.ZERO, mt, Vector3.ZERO, false)
+		wings.append(w)
+	b.scale = Vector3.ONE * 1.4
+	b.visible = false
+	birds.append({"n": b, "wings": wings, "ph": randf() * TAU, "p": Vector3.ZERO, "v": Vector3.ZERO, "on": false, "life": 0.0})
 
 
 func set_biome(b: int, instant := false) -> void:
@@ -109,61 +171,170 @@ func set_biome(b: int, instant := false) -> void:
 	cur = target if not instant else b
 	target = b
 	blend = 1.0 if instant else 0.0
-	pano_mat.set_shader_parameter("pano_a", load(PANOS[cur]))
-	pano_mat.set_shader_parameter("pano_b", load(PANOS[target]))
-	pano_mat.set_shader_parameter("top_a", tops[cur])
-	pano_mat.set_shader_parameter("top_b", tops[target])
 	_apply()
 
 
 func _lerp_look() -> Dictionary:
 	var a: Dictionary = LOOK[cur]
 	var b: Dictionary = LOOK[target]
-	var t := smoothstep(0.0, 1.0, blend)
+	var k := smoothstep(0.0, 1.0, blend)
 	var out := {}
-	for k in a:
-		var va = a[k]
-		var vb = b[k]
+	for key in a:
+		var va = a[key]
+		var vb = b[key]
 		if va is Color:
-			out[k] = (va as Color).lerp(vb, t)
+			out[key] = (va as Color).lerp(vb, k)
 		elif va is float:
-			out[k] = lerpf(va, vb, t)
-		elif va is Vector3:
-			out[k] = (va as Vector3).lerp(vb, t)
+			out[key] = lerpf(va, vb, k)
 		else:
-			out[k] = vb if t > 0.5 else va
+			out[key] = vb if k > 0.5 else va
 	return out
 
 
 func _apply() -> void:
 	look = _lerp_look()
-	var t := smoothstep(0.0, 1.0, blend)
-	pano_mat.set_shader_parameter("mixv", t)
-	RenderingServer.global_shader_parameter_set("fog_color", look.fog)
-	RenderingServer.global_shader_parameter_set("fog_near", look.near)
-	RenderingServer.global_shader_parameter_set("fog_far", look.far)
-	RenderingServer.global_shader_parameter_set("fog_max", look.max)
-	RenderingServer.global_shader_parameter_set("ambient", look.amb)
-	RenderingServer.global_shader_parameter_set("shadow_col", look.shadow)
-	RenderingServer.global_shader_parameter_set("sun_dir", look.sun)
-	RenderingServer.global_shader_parameter_set("light_rad", look.light)
-	env.background_color = (tops[cur] as Color).lerp(tops[target], t)
-	floor_mat.set_shader_parameter("c1", look.f1)
-	floor_mat.set_shader_parameter("c2", look.f2)
-	floor_mat.set_shader_parameter("c3", look.f3)
-	floor_mat.set_shader_parameter("use_tex", look.ftex)
-	floor_mat.set_shader_parameter("speed", 0.5 if target != 2 else 1.0)
-	floor_mat.set_shader_parameter("deep", Color(0.07, 0.22, 0.3, 1.0) if target == 2 and blend > 0.5 or cur == 2 and blend < 0.5 else Color(0, 0, 0, 0))
-	floor_mat.set_shader_parameter("shimmer", 0.9 if (target == 2 or target == 1 or target == 3) else 0.3)
-	(air.material_override as ShaderMaterial).set_shader_parameter("tint", look.air)
+	sky_mat.sky_top_color = look.top
+	sky_mat.sky_horizon_color = look.hor
+	sky_mat.ground_horizon_color = look.hor
+	sky_mat.ground_bottom_color = look.gnd
+	env.fog_light_color = look.fog
+	env.fog_density = look.dens
+	env.ambient_light_energy = look.amb
+	env.glow_intensity = look.glow
+	env.tonemap_exposure = look.exp
+	sun.light_color = look.sun
+	sun.light_energy = look.sun_e
+	fill.light_color = look.fill
+	fill.light_energy = look.fill_e
+	cloud_mat.set_shader_parameter("albedo", look.cloud)
+	lake.visible = look.lake > 0.5
+	clouds.visible = look.lake <= 0.5
+	if int(look.air) != air_kind:
+		_set_air(int(look.air))
 
 
-func follow(cam: Node3D, ground_y: float, delta: float) -> void:
+## Aria del bioma: petali rosa (valle), neve (montagna), lucciole (caverna), foglie (ponti).
+func _set_air(k: int) -> void:
+	air_kind = k
+	var dens := 1.0 if G.quality == 1 else 0.4
+	match k:
+		0:
+			air.mesh = Kit.ball(0.05, Color("ffc0d8"), Color("ff8fb8"), Vector3(1.0, 0.25, 0.7))
+			air.material_override = Kit.m({"rough": 0.5, "rim": 0.15, "fade": false})
+			air.amount = int(60 * dens)
+			air.lifetime = 6.0
+			air.direction = Vector3(0.3, -1, 0.2)
+			air.spread = 25.0
+			air.initial_velocity_min = 0.4
+			air.initial_velocity_max = 0.9
+			air.gravity = Vector3(0.2, -0.25, 0)
+		1:
+			air.mesh = Kit.ball(0.05, Color.WHITE, Color("e0e8ff"), Vector3.ONE, 6, 4)
+			air.material_override = Kit.m({"rough": 0.9, "rim": 0.1, "glow": 0.3, "fade": false})
+			air.amount = int(90 * dens)
+			air.lifetime = 5.0
+			air.direction = Vector3(1, -0.6, 0.3)
+			air.spread = 20.0
+			air.initial_velocity_min = 0.8
+			air.initial_velocity_max = 1.8
+			air.gravity = Vector3(0.4, -0.5, 0)
+		2:
+			air.mesh = Kit.ball(0.045, Color.WHITE, Color.WHITE, Vector3.ONE, 6, 4)
+			air.material_override = Fx.glow_mat(Color("d8ff8a"), 2.2)
+			air.amount = int(50 * dens)
+			air.lifetime = 5.0
+			air.direction = Vector3(0, 1, 0)
+			air.spread = 180.0
+			air.initial_velocity_min = 0.1
+			air.initial_velocity_max = 0.45
+			air.gravity = Vector3(0, 0.03, 0)
+		3:
+			air.mesh = Kit.ball(0.07, Color("b8e86a"), Color("6ab83a"), Vector3(1.0, 0.2, 0.6))
+			air.material_override = Kit.m({"rough": 0.5, "rim": 0.15, "fade": false})
+			air.amount = int(40 * dens)
+			air.lifetime = 6.0
+			air.direction = Vector3(-0.4, -1, 0.2)
+			air.spread = 30.0
+			air.initial_velocity_min = 0.4
+			air.initial_velocity_max = 1.0
+			air.gravity = Vector3(-0.3, -0.3, 0)
+	air.angular_velocity_min = -180
+	air.angular_velocity_max = 180
+	air.particle_flag_rotate_y = true
+	air.emitting = true
+
+
+func apply_quality() -> void:
+	sun.shadow_enabled = G.quality == 1
+	env.glow_enabled = G.quality == 1
+	_cloud_sea(CLOUD_N if G.quality == 1 else 5)
+	_set_air(air_kind)
+
+
+func follow(cam: Node3D, gy: float, delta: float) -> void:
+	t += delta
+	ground_y = gy
 	if blend < 1.0:
 		blend = minf(1.0, blend + delta / 2.5)
 		_apply()
 	var cp := cam.global_position
-	pano.global_position = Vector3(cp.x, cp.y + 52.0, cp.z)
-	floor_mi.global_position = Vector3(cp.x, ground_y + float(look.floor_y), cp.z)
-	floor_mat.set_shader_parameter("center", Vector2(cp.x, cp.z))
-	air.global_position = cam.global_position + (-cam.global_basis.z) * 14.0
+	var fy: float = gy + float(look.floor_y)
+	var drift := fmod(t * 0.6, CLOUD_CELL)
+	clouds.global_position = Vector3(snappedf(cp.x, CLOUD_CELL) + drift, fy - 2.0, snappedf(cp.z, CLOUD_CELL))
+	lake.global_position = Vector3(snappedf(cp.x, 10.0), gy - 1.42, snappedf(cp.z, 10.0))
+	var fwd := -cam.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.1 else Vector3.FORWARD
+	air.global_position = cp + fwd * 12.0 + Vector3(0, 2.0 if air_kind != 2 else -0.5, 0)
+	_critters(cp, fwd, delta)
+
+
+## Farfalle (valle, ponti) e uccellini (montagna, ponti) attorno a dove guarda la camera.
+func _critters(cp: Vector3, fwd: Vector3, delta: float) -> void:
+	var side := fwd.cross(Vector3.UP)
+	var bf_on := target == 0 or target == 3
+	var n_bf := butterflies.size() if G.quality == 1 else 4
+	for i in butterflies.size():
+		var b: Dictionary = butterflies[i]
+		var n: Node3D = b.n
+		var want: bool = bf_on and i < n_bf
+		var rel: Vector3 = b.a - cp
+		if want and (not b.on or rel.dot(fwd) < -4.0 or rel.length() > 70.0):
+			b.a = cp + fwd * randf_range(14.0, 45.0) + side * (randf_range(3.0, 6.5) * (-1.0 if randf() < 0.5 else 1.0))
+			b.a.y = ground_y + randf_range(0.8, 2.2)
+			b.on = true
+		if not want:
+			b.on = false
+		n.visible = b.on
+		if not b.on:
+			continue
+		var ph: float = t * b.w + b.ph
+		n.global_position = b.a + side * sin(ph * 0.7) * 1.6 + fwd * sin(ph * 0.5) * 1.5 + Vector3(0, sin(ph * 1.3) * 0.6 + sin(ph * 3.1) * 0.15, 0)
+		n.rotation.y = atan2(-fwd.x, -fwd.z) + sin(ph * 0.7) * 1.2
+		var flap := sin(t * 22.0 + b.ph) * 0.9
+		(b.wings[0] as Node3D).rotation.z = flap
+		(b.wings[1] as Node3D).rotation.z = flap
+	var bd_on := target == 1 or target == 3
+	for b in birds:
+		var n: Node3D = b.n
+		b.life -= delta
+		if bd_on and (not b.on or b.life <= 0.0):
+			# entra da un lato, attraversa davanti alla camera in alto
+			var s := -1.0 if randf() < 0.5 else 1.0
+			b.p = cp + fwd * randf_range(20.0, 50.0) + side * s * randf_range(25.0, 35.0)
+			b.p.y = ground_y + randf_range(5.0, 12.0)
+			b.v = (-side * s + fwd * randf_range(-0.3, 0.3)).normalized() * randf_range(5.0, 7.0)
+			b.life = randf_range(8.0, 12.0)
+			b.on = true
+		if not bd_on:
+			b.on = false
+		n.visible = b.on
+		if not b.on:
+			continue
+		b.p += b.v * delta
+		var ph: float = t * 3.0 + b.ph
+		n.global_position = b.p + Vector3(0, sin(ph * 0.5) * 0.6, 0)
+		n.rotation.y = atan2(-b.v.x, -b.v.z)
+		var flap := sin(t * 14.0 + b.ph) * 0.8 if fmod(ph, 4.0) < 2.6 else 0.15
+		(b.wings[0] as Node3D).rotation.z = flap
+		(b.wings[1] as Node3D).rotation.z = flap

@@ -1,157 +1,73 @@
 class_name Icons
 extends RefCounted
-## Icone 16x16 in pixel art disegnate a mano qui (potenziamenti, rune, partenza lanciata).
+## Icone dell'interfaccia (potenziamenti, runa, slancio): gli stessi giocattoli 3D del sentiero, fotografati una
+## volta sola in piccole SubViewport trasparenti (aggiornate una volta). Stesso stile del mondo, niente pixel.
 
-const MAPS := {
-	"magnete": [
-		"................",
-		"...####..####...",
-		"..#oooo##oooo#..",
-		"..#oiio##oiio#..",
-		"..#oio#..#oio#..",
-		"..#oio#..#oio#..",
-		"..#oio#..#oio#..",
-		"..#oio#..#oio#..",
-		"..#oio####oio#..",
-		"..#ooi#ii#ioo#..",
-		"...#ooiiiioo#...",
-		"....#oooooo#....",
-		".....######.....",
-		"..c..........c..",
-		".c.c........c.c.",
-		"................",
-	],
-	"scudo": [
-		"................",
-		"..############..",
-		"..#cccccccccc#..",
-		"..#cooooooooc#..",
-		"..#co#iiii#oc#..",
-		"..#coi#ii#ioc#..",
-		"..#coii##iioc#..",
-		"..#coii##iioc#..",
-		"..#coi#ii#ioc#..",
-		"...#co#ii#oc#...",
-		"...#cooiiooc#...",
-		"....#cooooc#....",
-		".....#cooc#.....",
-		"......#cc#......",
-		".......##.......",
-		"................",
-	],
-	"iper": [
-		"................",
-		"..##.....##.....",
-		"..#c#....#c#....",
-		"...#c#....#c#...",
-		"....#c#....#c#..",
-		".....#c#....#c#.",
-		"......#c#....#c#",
-		".......#c#....#c",
-		".......#c#....#c",
-		"......#c#....#c#",
-		".....#c#....#c#.",
-		"....#c#....#c#..",
-		"...#c#....#c#...",
-		"..#c#....#c#....",
-		"..##.....##.....",
-		"................",
-	],
-	"doppio": [
-		"................",
-		"................",
-		"..##...##.####..",
-		"..#c#.#c##cccc#.",
-		"...#c#c#.#..#c#.",
-		"....#c#.....#c#.",
-		"...#c#c#...#c#..",
-		"..#c#.#c#.#c#...",
-		"..##...##.#c####",
-		"..........#cccc#",
-		"..........######",
-		"....oo.....oo...",
-		"...oiio...oiio..",
-		"....oo.....oo...",
-		"................",
-		"................",
-	],
-	"mantello": [
-		"................",
-		"......####......",
-		".....#cccc#.....",
-		".....#cccc#.....",
-		"....#oooooo#....",
-		"...#oooooooo#...",
-		"..#oooiooiooo#..",
-		".#ooooiooiiooo#.",
-		"#oooooiooioooooo",
-		"#ooo#oiooio#ooo#",
-		"#oo#.#iooi#.#oo#",
-		"#o#..#ioio#..#o#",
-		"##...#iooi#...##",
-		"......#oo#......",
-		".......##.......",
-		"................",
-	],
-	"slancio": [
-		"................",
-		"......##........",
-		"......#c#.......",
-		"......#cc#......",
-		"##########c#....",
-		"#cccccccccccc#..",
-		"#ccooooooooocc#.",
-		"#ccoiiiiiiiiocc#",
-		"#ccoiiiiiiiiocc#",
-		"#ccooooooooocc#.",
-		"#cccccccccccc#..",
-		"##########c#....",
-		"......#cc#......",
-		"......#c#.......",
-		"......##........",
-		"................",
-	],
-}
-
-const COLS := {
-	"magnete": ["2c3a4a", "8ec8ff", "e6faff", "fadc82"],
-	"scudo": ["3c4a40", "fadc82", "fff4d0", "c8a046"],
-	"iper": ["2c4a40", "96f0dc", "e6fff8", "96f0dc"],
-	"doppio": ["4a3a28", "ffc86e", "fff0c0", "fadc82"],
-	"mantello": ["2c4038", "8fc49a", "e6f0c8", "5d8b85"],
-	"slancio": ["2c3a4a", "aae0ff", "f4fbff", "fadc82"],
-}
-
-static var _cache := {}
+static var _holder: Node
+static var _tex := {}
 
 
-## # = bordo, o = colore, i = luce, c = accento
-static func power(id: String) -> ImageTexture:
-	if _cache.has(id):
-		return _cache[id]
-	var rows: Array = MAPS.get(id, MAPS["scudo"])
-	var cs: Array = COLS.get(id, COLS["scudo"])
-	var im := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-	for y in 16:
-		for x in 16:
-			var ch: String = rows[y][x]
-			var c := Color(0, 0, 0, 0)
-			match ch:
-				"#":
-					c = Color(cs[0])
-				"o":
-					c = Color(cs[1])
-				"i":
-					c = Color(cs[2])
-				"c":
-					c = Color(cs[3])
-			im.set_pixel(x, y, c)
-	var t := ImageTexture.create_from_image(im)
-	_cache[id] = t
-	return t
+static func setup(parent: Node) -> void:
+	_holder = Node.new()
+	_holder.name = "Icons"
+	parent.add_child(_holder)
 
 
-static func rune() -> ImageTexture:
-	if not _cache.has("rune"):
-		_cache["rune"] = Track.rune_texture()
-	return _cache["rune"]
+static func power(id: String) -> Texture2D:
+	return _icon(id, Props.power(id), 1.6 if id != "doppio" else 1.75, Vector3(0.25, -0.45, 0.0), id == "scudo")
+
+
+static func rune() -> Texture2D:
+	return _icon("rune", Props.rune(), 2.2, Vector3(0.15, -0.35, 0.0), false)
+
+
+static func _icon(key: String, mesh: Mesh, zoom: float, rot: Vector3, bubble: bool) -> Texture2D:
+	if _tex.has(key):
+		return _tex[key]
+	var vp := SubViewport.new()
+	vp.size = Vector2i(96, 96)
+	vp.transparent_bg = true
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_holder.add_child(vp)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("ffe0ec")
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.95
+	we.environment = env
+	vp.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color("fff0dc")
+	sun.light_energy = 1.5
+	sun.rotation_degrees = Vector3(-40, 30, 0)
+	vp.add_child(sun)
+	var fill := DirectionalLight3D.new()
+	fill.light_color = Color("c9b8ff")
+	fill.light_energy = 0.4
+	fill.rotation_degrees = Vector3(-15, -150, 0)
+	vp.add_child(fill)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = Kit.m({"rough": 0.35, "rim": 0.35, "glow": 0.12, "fade": false})
+	mi.rotation = rot
+	mi.scale = Vector3.ONE * zoom
+	vp.add_child(mi)
+	if bubble:
+		var b := MeshInstance3D.new()
+		b.mesh = Kit.ball(0.43, Color.WHITE, Color.WHITE, Vector3.ONE, 20, 12)
+		b.material_override = Fx.bubble_mat(Color(0.75, 0.85, 1.0))
+		vp.add_child(b)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 1.0
+	cam.position = Vector3(0, 0, 3)
+	vp.add_child(cam)
+	cam.current = true
+	var tex := vp.get_texture()
+	_tex[key] = tex
+	return tex

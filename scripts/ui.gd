@@ -1,6 +1,9 @@
 class_name Ui
 extends CanvasLayer
-## Interfaccia a 480x270: HUD (rune, metri, poteri), titolo, guardaroba, bottega, opzioni, pausa, fine corsa.
+## Interfaccia disegnata su 480x270 e ingrandita dallo stretch "canvas_items" (testo nitido a ogni misura):
+## HUD (rune, metri, poteri), titolo, guardaroba, bottega, opzioni, pausa, fine corsa.
+## Stile giocattolo: font tondo e grosso (Lilita One), pannelli color panna con gli angoli molto tondi, bottoni
+## arancio "a caramella" con il bordo sotto più scuro.
 
 signal play_pressed
 signal resume_pressed
@@ -11,13 +14,18 @@ signal skin_preview(id: String)
 signal pause_pressed
 signal headstart_pressed
 
-const F8 := preload("res://assets/fonts/PixelOperator8.ttf")
-const F16 := preload("res://assets/fonts/PixelOperator.ttf")
-const CREAM := Color("faf2d7")
-const INK := Color("2c3a3c")
-const PANEL := Color(0.33, 0.47, 0.47, 0.88)
-const PANEL_D := Color(0.22, 0.32, 0.33, 0.92)
-const GOLD := Color("fadc82")
+const FONT := preload("res://assets/fonts/LilitaOne-Regular.ttf")
+const CREAM := Color("fffaf2")
+const INK := Color("5a2a5e")       # prugna: testo sui pannelli e contorno del testo sul mondo
+const PANEL := Color(1.0, 0.965, 0.93, 0.96)
+const PANEL_EDGE := Color("ffd0e0")
+const BTN := Color("ff9a4a")
+const BTN_EDGE := Color("d8622a")
+const GOLD := Color("ffb52e")
+const PINK := Color("ff6fae")
+const SMALL := 9
+const NORMAL := 11
+const BIG := 16
 
 var theme_ui: Theme
 var hud: Control
@@ -49,10 +57,9 @@ var game: Game
 func _ready() -> void:
 	layer = 5
 	_make_theme()
-	# interfaccia disegnata a 480x270 e raddoppiata (pixel uguali a quelli del mondo)
+	# coordinate su 480x270 (la finestra le ingrandisce); con l'aspetto "expand" il lato lungo cresce
 	var root := Control.new()
-	root.size = Vector2(480, 270)
-	root.scale = Vector2(2, 2)
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = theme_ui
 	add_child(root)
@@ -69,59 +76,104 @@ func _ready() -> void:
 # ---------------------------------------------------------------------------------------------------------
 # Tema
 
-func _box(c: Color, border := CREAM, bw := 1) -> StyleBoxFlat:
+func _box(bg: Color, border := Color(0, 0, 0, 0), bw := 0, r := 9, bottom := 0) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = c
+	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(2)
-	sb.content_margin_left = 6
-	sb.content_margin_right = 6
-	sb.content_margin_top = 2
-	sb.content_margin_bottom = 2
-	sb.anti_aliasing = false
+	sb.border_width_bottom = bw + bottom
+	sb.set_corner_radius_all(r)
+	sb.corner_detail = 10
+	sb.content_margin_left = 9
+	sb.content_margin_right = 9
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 3 + bottom
+	sb.anti_aliasing = true
 	return sb
+
+
+func _btn_box(bg: Color, edge: Color, down := false) -> StyleBoxFlat:
+	var sb := _box(bg, edge, 0, 10, 1 if down else 3)
+	if down:
+		sb.content_margin_top = 5
+	return sb
+
+
+func _panel_box() -> StyleBoxFlat:
+	var sb := _box(PANEL, PANEL_EDGE, 2, 16)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 9
+	sb.content_margin_bottom = 10
+	sb.shadow_color = Color(0.35, 0.08, 0.3, 0.22)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(0, 3)
+	return sb
+
+
+func _dot(r: int, fill: Color, edge: Color) -> ImageTexture:
+	# pallino liscio (grabber dei cursori), disegnato con l'antialiasing
+	var n := r * 2
+	var im := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var d := Vector2(x + 0.5 - r, y + 0.5 - r).length()
+			var a := clampf(r - d, 0.0, 1.0)
+			var c := fill if d < r - 2.5 else edge
+			c.a *= a
+			im.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(im)
 
 
 func _make_theme() -> void:
 	theme_ui = Theme.new()
-	theme_ui.default_font = F8
-	theme_ui.default_font_size = 8
-	theme_ui.set_color("font_color", "Label", CREAM)
+	theme_ui.default_font = FONT
+	theme_ui.default_font_size = NORMAL
+	theme_ui.set_color("font_color", "Label", INK)
 	theme_ui.set_color("font_outline_color", "Label", INK)
 	theme_ui.set_constant("outline_size", "Label", 0)
-	theme_ui.set_stylebox("normal", "Button", _box(PANEL))
-	theme_ui.set_stylebox("hover", "Button", _box(Color(0.42, 0.58, 0.56, 0.95)))
-	theme_ui.set_stylebox("pressed", "Button", _box(PANEL_D, GOLD))
-	theme_ui.set_stylebox("focus", "Button", _box(Color(0, 0, 0, 0), GOLD))
-	theme_ui.set_stylebox("disabled", "Button", _box(Color(0.3, 0.36, 0.36, 0.7), Color(0.7, 0.72, 0.68)))
+	theme_ui.set_stylebox("normal", "Button", _btn_box(BTN, BTN_EDGE))
+	theme_ui.set_stylebox("hover", "Button", _btn_box(BTN.lightened(0.12), BTN_EDGE))
+	theme_ui.set_stylebox("pressed", "Button", _btn_box(BTN.darkened(0.06), BTN_EDGE, true))
+	var focus := _box(Color(0, 0, 0, 0), Color.WHITE, 2, 12)
+	focus.draw_center = false
+	focus.set_expand_margin_all(2)
+	theme_ui.set_stylebox("focus", "Button", focus)
+	theme_ui.set_stylebox("disabled", "Button", _btn_box(Color("ead6da"), Color("c8a8b4")))
 	theme_ui.set_color("font_color", "Button", CREAM)
 	theme_ui.set_color("font_hover_color", "Button", Color.WHITE)
 	theme_ui.set_color("font_focus_color", "Button", Color.WHITE)
-	theme_ui.set_color("font_pressed_color", "Button", GOLD)
-	theme_ui.set_color("font_disabled_color", "Button", Color(0.8, 0.8, 0.75))
-	theme_ui.set_stylebox("panel", "PanelContainer", _box(PANEL_D))
-	theme_ui.set_stylebox("normal", "LineEdit", _box(Color(0.15, 0.22, 0.23, 0.95)))
-	theme_ui.set_stylebox("focus", "LineEdit", _box(Color(0.15, 0.22, 0.23, 0.95), GOLD))
-	theme_ui.set_color("font_color", "LineEdit", CREAM)
-	var grab := StyleBoxFlat.new()
-	grab.bg_color = CREAM
-	theme_ui.set_stylebox("slider", "HSlider", _box(Color(0.15, 0.22, 0.23), CREAM))
-	theme_ui.set_stylebox("grabber_area", "HSlider", _box(Color("8fc4b4"), CREAM))
-	theme_ui.set_stylebox("grabber_area_highlight", "HSlider", _box(Color("aee0d0"), CREAM))
-	var gi := Image.create(6, 10, false, Image.FORMAT_RGBA8)
-	gi.fill(CREAM)
-	theme_ui.set_icon("grabber", "HSlider", ImageTexture.create_from_image(gi))
-	theme_ui.set_icon("grabber_highlight", "HSlider", ImageTexture.create_from_image(gi))
+	theme_ui.set_color("font_pressed_color", "Button", Color("fff0c0"))
+	theme_ui.set_color("font_disabled_color", "Button", Color("a88a98"))
+	theme_ui.set_color("font_outline_color", "Button", Color(0.55, 0.22, 0.12, 0.85))
+	theme_ui.set_constant("outline_size", "Button", 3)
+	theme_ui.set_constant("icon_max_width", "Button", 16)
+	theme_ui.set_stylebox("panel", "PanelContainer", _panel_box())
+	var le := _box(Color.WHITE, PANEL_EDGE, 2, 9)
+	theme_ui.set_stylebox("normal", "LineEdit", le)
+	theme_ui.set_stylebox("focus", "LineEdit", _box(Color.WHITE, BTN, 2, 9))
+	theme_ui.set_color("font_color", "LineEdit", INK)
+	theme_ui.set_color("font_placeholder_color", "LineEdit", Color(0.35, 0.16, 0.37, 0.45))
+	var track := _box(Color("f6dce6"), Color(0, 0, 0, 0), 0, 5)
+	track.content_margin_top = 4
+	track.content_margin_bottom = 4
+	theme_ui.set_stylebox("slider", "HSlider", track)
+	theme_ui.set_stylebox("grabber_area", "HSlider", _box(BTN, Color(0, 0, 0, 0), 0, 5))
+	theme_ui.set_stylebox("grabber_area_highlight", "HSlider", _box(BTN.lightened(0.12), Color(0, 0, 0, 0), 0, 5))
+	theme_ui.set_icon("grabber", "HSlider", _dot(9, Color.WHITE, BTN_EDGE))
+	theme_ui.set_icon("grabber_highlight", "HSlider", _dot(9, Color("fff4e8"), BTN_EDGE))
 
 
-func _label(text: String, big := false, col := CREAM) -> Label:
+## Testo: sui pannelli in prugna; sul mondo (out = true) bianco panna col contorno prugna.
+func _label(text: String, big := false, col := INK, out := false) -> Label:
 	var l := Label.new()
 	l.text = text
 	if big:
-		l.add_theme_font_override("font", F16)
-		l.add_theme_font_size_override("font_size", 16)
+		l.add_theme_font_size_override("font_size", BIG)
 	l.add_theme_color_override("font_color", col)
+	if out:
+		l.add_theme_color_override("font_outline_color", INK)
+		l.add_theme_constant_override("outline_size", 5 if big else 4)
 	return l
 
 
@@ -129,13 +181,34 @@ func _button(text: String, cb: Callable, big := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	if big:
-		b.add_theme_font_override("font", F16)
-		b.add_theme_font_size_override("font_size", 16)
+		b.add_theme_font_size_override("font_size", BIG)
+		b.add_theme_stylebox_override("normal", _btn_box(PINK, Color("d8478a")))
+		b.add_theme_stylebox_override("hover", _btn_box(PINK.lightened(0.12), Color("d8478a")))
+		b.add_theme_stylebox_override("pressed", _btn_box(PINK.darkened(0.06), Color("d8478a"), true))
+		b.add_theme_color_override("font_outline_color", Color(0.5, 0.12, 0.3, 0.85))
 	b.pressed.connect(func():
 		Sfx.play("ui", 0.6)
 		cb.call())
 	b.focus_mode = Control.FOCUS_ALL
 	return b
+
+
+func _icon_rect(tex: Texture2D, size := 18.0) -> TextureRect:
+	var r := TextureRect.new()
+	r.texture = tex
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	r.custom_minimum_size = Vector2(size, size)
+	return r
+
+
+## Contenitore a tutto schermo che tiene al centro quello che ci metti (con qualsiasi proporzione della finestra).
+func _center(parent: Control) -> CenterContainer:
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(cc)
+	return cc
 
 
 func _panel(parent: Control) -> PanelContainer:
@@ -169,6 +242,12 @@ func show_screen(name: String) -> void:
 	shop_view.emit(name == "wardrobe")
 	# primo bottone a fuoco per tastiera e gamepad
 	var s: Control = screens.get(name)
+	if name == "wardrobe":
+		# a fuoco la skin indossata, non la prima della lista (il fuoco la mostra sull'eroe)
+		for b in skin_list.get_children():
+			if b.get_meta("id") == G.skin:
+				(b as Button).call_deferred("grab_focus")
+		s = null
 	if s:
 		var b := _first_button(s)
 		if b:
@@ -195,64 +274,69 @@ func _build_hud(root: Control) -> void:
 	root.add_child(hud)
 	var lp := _panel(hud)
 	lp.position = Vector2(6, 5)
-	lp.add_theme_stylebox_override("panel", _box(PANEL, CREAM))
+	lp.add_theme_stylebox_override("panel", _hud_box())
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 4)
+	hb.add_theme_constant_override("separation", 3)
 	lp.add_child(hb)
-	rune_icon = TextureRect.new()
-	rune_icon.texture = Icons.rune()
-	rune_icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	rune_icon = _icon_rect(Icons.rune(), 20)
 	hb.add_child(rune_icon)
-	rune_lbl = _label("x 000", true)
+	rune_lbl = _label("x 000", true, CREAM, true)
 	hb.add_child(rune_lbl)
 	var rp := _panel(hud)
-	rp.add_theme_stylebox_override("panel", _box(PANEL, CREAM))
+	rp.add_theme_stylebox_override("panel", _hud_box())
 	rp.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	rp.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	rp.position = Vector2(-6, 5)
 	rp.offset_right = -6
 	rp.offset_left = -96
-	dist_lbl = _label("0 m", true)
+	dist_lbl = _label("0 m", true, CREAM, true)
 	dist_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	rp.add_child(dist_lbl)
 	pause_btn = _button("II", func(): pause_pressed.emit())
 	pause_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	pause_btn.offset_left = -120
+	pause_btn.offset_left = -124
 	pause_btn.offset_right = -102
-	pause_btn.offset_top = 6
-	pause_btn.offset_bottom = 24
+	pause_btn.offset_top = 5
+	pause_btn.offset_bottom = 27
 	pause_btn.focus_mode = Control.FOCUS_NONE
 	hud.add_child(pause_btn)
 	power_box = VBoxContainer.new()
 	power_box.position = Vector2(6, 30)
 	power_box.add_theme_constant_override("separation", 2)
 	hud.add_child(power_box)
-	toast_lbl = _label("", true)
+	toast_lbl = _label("", true, CREAM, true)
 	toast_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	toast_lbl.offset_left = -200
 	toast_lbl.offset_right = 200
 	toast_lbl.offset_top = 52
 	toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast_lbl.add_theme_constant_override("outline_size", 4)
 	hud.add_child(toast_lbl)
-	biome_lbl = _label("", true, CREAM)
+	biome_lbl = _label("", true, Color("fff0c8"), true)
+	biome_lbl.add_theme_font_size_override("font_size", 20)
 	biome_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	biome_lbl.offset_left = -200
 	biome_lbl.offset_right = 200
 	biome_lbl.offset_top = 32
 	biome_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	biome_lbl.add_theme_constant_override("outline_size", 4)
 	hud.add_child(biome_lbl)
 	head_btn = _button("Slancio!  [E]", func(): headstart_pressed.emit(), true)
 	head_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	head_btn.offset_left = -60
-	head_btn.offset_right = 60
-	head_btn.offset_top = -40
-	head_btn.offset_bottom = -18
+	head_btn.offset_left = -72
+	head_btn.offset_right = 72
+	head_btn.offset_top = -44
+	head_btn.offset_bottom = -16
 	head_btn.icon = Icons.power("slancio")
 	head_btn.focus_mode = Control.FOCUS_NONE
 	head_btn.visible = false
 	hud.add_child(head_btn)
+
+
+## Pannellino traslucido dietro i numeri dell'HUD.
+func _hud_box() -> StyleBoxFlat:
+	var sb := _box(Color(0.35, 0.1, 0.38, 0.32), Color(1, 1, 1, 0.5), 2, 12)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 9
+	return sb
 
 
 func toast(text: String, t := 1.6) -> void:
@@ -268,7 +352,7 @@ func biome_title(b: int) -> void:
 func update_hud(g: Game, delta: float) -> void:
 	var dbl := g.powers.has("doppio")
 	rune_lbl.text = "x %03d" % g.runes
-	rune_lbl.add_theme_color_override("font_color", GOLD if dbl else CREAM)
+	rune_lbl.add_theme_color_override("font_color", Color("ffd84a") if dbl else CREAM)
 	dist_lbl.text = "%s m" % G.fmt(int(g.dist))
 	head_btn.visible = g.headstart_offer > 0.0 and G.headstarts > 0
 	if head_btn.visible:
@@ -279,19 +363,17 @@ func update_hud(g: Game, delta: float) -> void:
 		if on and not power_rows.has(id):
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 3)
-			var ic := TextureRect.new()
-			ic.texture = Icons.power(id)
-			row.add_child(ic)
+			row.add_child(_icon_rect(Icons.power(id), 20))
 			var bar := ProgressBar.new()
-			bar.custom_minimum_size = Vector2(46, 6)
+			bar.custom_minimum_size = Vector2(50, 8)
 			bar.show_percentage = false
 			bar.max_value = 1.0
-			var fg := StyleBoxFlat.new()
-			fg.bg_color = G.POWERS[id].col
-			var bg := StyleBoxFlat.new()
-			bg.bg_color = Color(0.15, 0.22, 0.23, 0.85)
-			bg.border_color = CREAM
-			bg.set_border_width_all(1)
+			var fg := _box(G.POWERS[id].col, Color(0, 0, 0, 0), 0, 4)
+			fg.content_margin_top = 0
+			fg.content_margin_bottom = 0
+			var bg := _box(Color(0.35, 0.1, 0.38, 0.55), Color(1, 1, 1, 0.8), 1, 5)
+			bg.content_margin_top = 0
+			bg.content_margin_bottom = 0
 			bar.add_theme_stylebox_override("fill", fg)
 			bar.add_theme_stylebox_override("background", bg)
 			bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -331,51 +413,48 @@ func _build_title(root: Control) -> void:
 	var c := _screen(root, "title")
 	var logo := Label.new()
 	logo.text = "RUNEWAY"
-	logo.add_theme_font_override("font", F16)
-	logo.add_theme_font_size_override("font_size", 48)
-	logo.add_theme_color_override("font_color", CREAM)
-	logo.add_theme_color_override("font_outline_color", Color("3d5a5a"))
-	logo.add_theme_constant_override("outline_size", 8)
-	logo.add_theme_color_override("font_shadow_color", Color(0.2, 0.3, 0.35, 0.6))
-	logo.add_theme_constant_override("shadow_offset_y", 3)
-	logo.position = Vector2(18, 14)
+	logo.add_theme_font_size_override("font_size", 50)
+	logo.add_theme_color_override("font_color", Color("fff3c4"))
+	logo.add_theme_color_override("font_outline_color", INK)
+	logo.add_theme_constant_override("outline_size", 12)
+	logo.add_theme_color_override("font_shadow_color", Color(0.35, 0.08, 0.3, 0.45))
+	logo.add_theme_constant_override("shadow_offset_y", 4)
+	logo.add_theme_constant_override("shadow_outline_size", 12)
+	logo.position = Vector2(16, 8)
 	c.add_child(logo)
-	var sub := _label("la corsa delle rune", false, Color("e6f0c8"))
-	sub.position = Vector2(22, 62)
-	sub.add_theme_constant_override("outline_size", 2)
+	var sub := _label("la corsa delle rune", false, Color("ffe0f0"), true)
+	sub.position = Vector2(24, 66)
 	c.add_child(sub)
 	var vb := VBoxContainer.new()
-	vb.position = Vector2(18, 92)
-	vb.custom_minimum_size = Vector2(118, 0)
-	vb.add_theme_constant_override("separation", 5)
+	vb.position = Vector2(18, 94)
+	vb.custom_minimum_size = Vector2(124, 0)
+	vb.add_theme_constant_override("separation", 6)
 	c.add_child(vb)
 	vb.add_child(_button("Gioca", func(): play_pressed.emit(), true))
 	vb.add_child(_button("Guardaroba", func(): show_screen("wardrobe")))
 	vb.add_child(_button("Bottega", func(): show_screen("shop")))
 	vb.add_child(_button("Opzioni", func(): show_screen("options")))
-	bank_lbl = _label("", false, GOLD)
-	bank_lbl.position = Vector2(20, 196)
-	bank_lbl.add_theme_constant_override("outline_size", 2)
+	bank_lbl = _label("", false, Color("ffd84a"), true)
+	bank_lbl.position = Vector2(20, 218)
 	c.add_child(bank_lbl)
-	best_lbl = _label("", false)
-	best_lbl.position = Vector2(20, 208)
-	best_lbl.add_theme_constant_override("outline_size", 2)
+	best_lbl = _label("", false, CREAM, true)
+	best_lbl.position = Vector2(20, 232)
 	c.add_child(best_lbl)
-	var help := _label("Frecce/WASD: curve e corsie · Spazio salta · Giù scivola · P pausa · M audio", false, Color("e6f0e8"))
+	var help := _label("Frecce/WASD: curve e corsie · Spazio salta · Giù scivola · P pausa · M audio", false, CREAM, true)
+	help.add_theme_font_size_override("font_size", SMALL)
 	help.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	help.offset_left = -230
 	help.offset_right = 230
-	help.offset_top = -16
+	help.offset_top = -17
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	help.add_theme_constant_override("outline_size", 2)
 	c.add_child(help)
-	var credit := _label("Videogiochi della mia infanzia", false, Color("e6f0e8"))
+	var credit := _label("Videogiochi della mia infanzia", false, CREAM, true)
+	credit.add_theme_font_size_override("font_size", SMALL)
 	credit.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	credit.offset_left = -220
 	credit.offset_right = -8
 	credit.offset_top = 6
 	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	credit.add_theme_constant_override("outline_size", 2)
 	c.add_child(credit)
 
 
@@ -384,11 +463,14 @@ func cover_mode() -> void:
 	show_screen("title")
 	var c: Control = screens["title"]
 	for n in c.get_children():
-		if n is Label and (n as Label).text == "RUNEWAY":
-			(n as Label).position = Vector2(240 - 98, 10)
-			continue
-		if n is Label and (n as Label).text == "la corsa delle rune":
-			(n as Label).position = Vector2(240 - 44, 60)
+		if n is Label and ((n as Label).text == "RUNEWAY" or (n as Label).text == "la corsa delle rune"):
+			var l := n as Label
+			var y := 6.0 if l.text == "RUNEWAY" else 66.0
+			l.set_anchors_preset(Control.PRESET_CENTER_TOP)
+			l.offset_left = -200
+			l.offset_right = 200
+			l.offset_top = y
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			continue
 		(n as CanvasItem).visible = false
 
@@ -405,25 +487,36 @@ func _build_wardrobe(root: Control) -> void:
 	var c := _screen(root, "wardrobe")
 	var p := _panel(c)
 	p.position = Vector2(8, 8)
-	p.custom_minimum_size = Vector2(180, 254)
+	p.custom_minimum_size = Vector2(186, 254)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 3)
 	p.add_child(vb)
-	vb.add_child(_label("Guardaroba", true, GOLD))
+	vb.add_child(_label("Guardaroba", true, PINK))
 	skin_list = VBoxContainer.new()
-	skin_list.add_theme_constant_override("separation", 2)
+	skin_list.add_theme_constant_override("separation", 3)
 	vb.add_child(skin_list)
 	for s in G.SKINS:
 		var b = _button(s.name, func(): _pick_skin(s.id))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_font_size_override("font_size", 10)
+		var sn := _btn_box(BTN, BTN_EDGE)
+		sn.content_margin_top = 1
+		sn.content_margin_bottom = 3
+		b.add_theme_stylebox_override("normal", sn)
+		var sh := _btn_box(BTN.lightened(0.12), BTN_EDGE)
+		sh.content_margin_top = 1
+		sh.content_margin_bottom = 3
+		b.add_theme_stylebox_override("hover", sh)
 		b.set_meta("id", s.id)
 		b.focus_entered.connect(func(): _pick_skin(s.id))
 		skin_list.add_child(b)
 	skin_info = _label("", false)
+	skin_info.add_theme_font_size_override("font_size", SMALL)
 	skin_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	skin_info.custom_minimum_size = Vector2(168, 30)
+	skin_info.custom_minimum_size = Vector2(160, 30)
 	vb.add_child(skin_info)
 	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 5)
 	vb.add_child(hb)
 	skin_btn = _button("Indossa", _skin_action)
 	hb.add_child(skin_btn)
@@ -476,17 +569,15 @@ func _skin_action() -> void:
 
 func _build_shop(root: Control) -> void:
 	var c := _screen(root, "shop")
-	var p := _panel(c)
-	p.set_anchors_preset(Control.PRESET_CENTER)
-	p.position = Vector2(90, 11)  # centrato (coordinate 480x270)
-	p.custom_minimum_size = Vector2(300, 0)
+	var p := _panel(_center(c))
+	p.custom_minimum_size = Vector2(310, 0)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 4)
 	p.add_child(vb)
 	var hb0 := HBoxContainer.new()
 	vb.add_child(hb0)
-	hb0.add_child(_label("Bottega", true, GOLD))
-	var bank := _label("", false, GOLD)
+	hb0.add_child(_label("Bottega", true, PINK))
+	var bank := _label("", false, Color("e07a1a"))
 	bank.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bank.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hb0.add_child(bank)
@@ -494,10 +585,10 @@ func _build_shop(root: Control) -> void:
 	for id in G.POWER_ORDER:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 5)
-		var ic := TextureRect.new()
-		ic.texture = Icons.power(id)
-		row.add_child(ic)
+		row.add_child(_icon_rect(Icons.power(id), 24))
 		var info := _label("", false)
+		info.add_theme_font_size_override("font_size", 10)
+		info.add_theme_constant_override("line_spacing", -2)
 		info.custom_minimum_size = Vector2(170, 0)
 		row.add_child(info)
 		var b := _button("", func(): _buy_upgrade(id))
@@ -507,10 +598,10 @@ func _build_shop(root: Control) -> void:
 		shop_rows[id] = {"info": info, "btn": b}
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 5)
-	var ic2 := TextureRect.new()
-	ic2.texture = Icons.power("slancio")
-	row2.add_child(ic2)
+	row2.add_child(_icon_rect(Icons.power("slancio"), 24))
 	var info2 := _label("", false)
+	info2.add_theme_font_size_override("font_size", 10)
+	info2.add_theme_constant_override("line_spacing", -2)
 	info2.custom_minimum_size = Vector2(170, 0)
 	row2.add_child(info2)
 	var b2 := _button("", _buy_headstart)
@@ -518,7 +609,8 @@ func _build_shop(root: Control) -> void:
 	row2.add_child(b2)
 	vb.add_child(row2)
 	shop_rows["slancio"] = {"info": info2, "btn": b2}
-	var note := _label("I potenziamenti si trovano sul sentiero: qui li fai durare di più.", false, Color("d8e6d8"))
+	var note := _label("I potenziamenti si trovano sul sentiero: qui li fai durare di più.", false, Color(0.35, 0.16, 0.37, 0.75))
+	note.add_theme_font_size_override("font_size", SMALL)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(280, 0)
 	vb.add_child(note)
@@ -528,7 +620,7 @@ func _build_shop(root: Control) -> void:
 func _pips(n: int) -> String:
 	var s := ""
 	for i in 5:
-		s += "#" if i < n else "-"
+		s += "●" if i < n else "○"
 	return s
 
 
@@ -579,14 +671,12 @@ func _buy_headstart() -> void:
 
 func _build_options(root: Control) -> void:
 	var c := _screen(root, "options")
-	var p := _panel(c)
-	p.set_anchors_preset(Control.PRESET_CENTER)
-	p.position = Vector2(120, 19)  # centrato (coordinate 480x270)
-	p.custom_minimum_size = Vector2(240, 0)
+	var p := _panel(_center(c))
+	p.custom_minimum_size = Vector2(250, 0)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 5)
+	vb.add_theme_constant_override("separation", 4)
 	p.add_child(vb)
-	vb.add_child(_label("Opzioni", true, GOLD))
+	vb.add_child(_label("Opzioni", true, PINK))
 	vb.add_child(_label("Musica"))
 	var ms := HSlider.new()
 	ms.max_value = 1.0
@@ -607,6 +697,7 @@ func _build_options(root: Control) -> void:
 		Sfx.play("rune", 0.6))
 	vb.add_child(ss)
 	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 5)
 	vb.add_child(hb)
 	var q := _button("", Callable())
 	q.text = "Qualità: alta" if G.quality == 1 else "Qualità: bassa"
@@ -656,17 +747,16 @@ func _build_options(root: Control) -> void:
 func _build_pause(root: Control) -> void:
 	var c := _screen(root, "pause")
 	var dim := ColorRect.new()
-	dim.color = Color(0.15, 0.2, 0.22, 0.45)
+	dim.color = Color(0.3, 0.08, 0.32, 0.35)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.add_child(dim)
+	var pp := _panel(_center(c))
 	var vb := VBoxContainer.new()
-	vb.set_anchors_preset(Control.PRESET_CENTER)
-	vb.position = Vector2(180, 95)  # centrato (coordinate 480x270)
-	vb.custom_minimum_size = Vector2(120, 0)
-	vb.add_theme_constant_override("separation", 5)
-	c.add_child(vb)
-	var t := _label("In pausa", true, GOLD)
+	vb.custom_minimum_size = Vector2(130, 0)
+	vb.add_theme_constant_override("separation", 6)
+	pp.add_child(vb)
+	var t := _label("In pausa", true, PINK)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(t)
 	vb.add_child(_button("Riprendi", func(): resume_pressed.emit(), true))
@@ -675,14 +765,13 @@ func _build_pause(root: Control) -> void:
 
 func _build_over(root: Control) -> void:
 	var c := _screen(root, "over")
-	var p := _panel(c)
-	p.set_anchors_preset(Control.PRESET_CENTER)
-	p.position = Vector2(130, 39)  # centrato (coordinate 480x270)
-	p.custom_minimum_size = Vector2(220, 192)
+	var p := _panel(_center(c))
+	p.custom_minimum_size = Vector2(230, 0)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 3)
 	p.add_child(vb)
-	var title := _label("", true, GOLD)
+	var title := _label("", true, PINK)
+	title.add_theme_font_size_override("font_size", 20)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(title)
 	over_lbls["title"] = title
@@ -695,7 +784,8 @@ func _build_over(root: Control) -> void:
 		hb.add_child(b)
 		vb.add_child(hb)
 		over_lbls[k] = b
-	rank_lbl = _label("", false, Color("e6f0c8"))
+	rank_lbl = _label("", false, Color("e07a1a"))
+	rank_lbl.add_theme_font_size_override("font_size", 10)
 	rank_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(rank_lbl)
 	var hb2 := HBoxContainer.new()

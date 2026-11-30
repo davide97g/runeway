@@ -3,6 +3,11 @@ extends Node3D
 ## Il sentiero: rettilinei tra due curve a 90°, generati davanti al giocatore e buttati dietro.
 ## Direzioni solo nord / est / ovest (mai indietro): il sentiero non si sovrappone mai a se stesso.
 ## Coordinate del sentiero: segmento + s (metri dall'inizio) + x (laterale, corsie a -2, 0, 2).
+##
+## Mondo giocattolo: ogni segmento si costruisce a pezzi, un po' per fotogramma (coda di lavori con un tempo
+## massimo), così non ci sono scatti. Le parti ferme di un pezzo diventano una mesh sola (Kit.Merge); le cose vive
+## (pulcini, rane, isole che galleggiano, anelli) sono nodi leggeri animati da _life, solo vicino al giocatore.
+## La generazione (ostacoli, rune, potenziamenti) usa solo rng: le decorazioni hanno un generatore loro per pezzo.
 
 const W := 6.0           # larghezza del sentiero
 const PAD := 3.5         # mezzo lato della piazzola di curva
@@ -22,57 +27,26 @@ var next_power_d := 260.0
 var start_biome := 0
 var easy_until := 260.0
 var pickups_enabled := true
-
-# materiali per bioma
-var M := {}
+var seed_v := 0
 
 
-func setup(seed_v: int, first_biome: int) -> void:
-	rng.seed = seed_v
+func setup(sd: int, first_biome: int) -> void:
+	seed_v = sd
+	rng.seed = sd
 	biome = first_biome
 	start_biome = first_biome
-	_make_mats()
 	for c in get_children():
 		c.queue_free()
 	segs.clear()
+	jobs.clear()
 	gen_d = 0.0
 	biome_acc = 0.0
 	heading = 0
 	next_power_d = 260.0
 	_add_seg(Vector3.ZERO, 0, 90.0, true)
 	ensure(0.0)
-
-
-func _make_mats() -> void:
-	if not M.is_empty():
-		return
-	var t := "res://assets/tex/"
-	M.stone = Mats.world(t + "stone.png")
-	M.stone_warm = Mats.world(t + "stone.png", Vector2.ONE, Color(1.06, 1.03, 0.95))
-	M.wall = Mats.world(t + "wall.png")
-	M.wall_dark = Mats.world(t + "wall.png", Vector2.ONE, Color(0.8, 0.86, 0.9))
-	M.cliff = Mats.world(t + "cliff.png")
-	M.cliff_dark = Mats.world(t + "cliff.png", Vector2.ONE, Color(0.5, 0.66, 0.72))
-	M.cave = Mats.world(t + "cave.png")
-	M.planks = Mats.world(t + "planks.png", Vector2.ONE, Color(1.25, 1.18, 1.05))
-	M.wood = Mats.world(t + "planks.png", Vector2(0.5, 0.5), Color(1.05, 0.95, 0.85))
-	M.leaves = Mats.world(t + "leaves.png")
-	M.rope = Mats.color(Color("c8b48a"))
-	M.moss = Mats.world(t + "leaves.png", Vector2(2, 2), Color(0.95, 1.05, 0.85))
-	M.crystal = Mats.color(Color("96f0dc"), 0.8)
-	M.bark = Mats.color(Color("7b5a40"))
-	M.grass = Mats.world(t + "leaves.png", Vector2(0.7, 0.7), Color(1.0, 1.08, 0.9))
-	M.banner = Mats.color(Color("f4ead2"))
-	M.lantern = Mats.color(Color("fadc82"), 1.0)
-	M.vine = Mats.color(Color("4f9a3e"))
-	M.flag2 = Mats.color(Color("9cc47a"))
-	M.ceiling = Mats.color(Color("2f4f5c"))
-	M.stal = Mats.color(Color("3d6470"))
-	M.leaf = Mats.color(Color("7fcf5a"))
-	M.crate = Mats.world(t + "planks.png", Vector2(3, 3), Color(1.25, 1.1, 0.95))
-	M.iron = Mats.color(Color("5a5a6a"))
-	M.crate_edge = Mats.color(Color("6e4a30"))
-	M.cry = [Mats.color(Color("ff9ad0"), 0.85), Mats.color(Color("8ec8ff"), 0.85), Mats.color(Color("b49aff"), 0.85), Mats.color(Color("96f0dc"), 0.85)]
+	# all'inizio il sentiero vicino c'è subito tutto (titolo e partenza), il resto arriva a pezzi
+	flush(70)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -159,6 +133,7 @@ func _add_seg(o: Vector3, h: int, length: float, first: bool) -> void:
 	node.name = "seg%d" % segs.size()
 	add_child(node)
 	seg.node = node
+	seg.vseed = hash([seed_v, segs.size(), seg.d0])
 	_build(seg)
 
 
@@ -281,495 +256,625 @@ func _populate(seg: Dictionary) -> void:
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Costruzione delle mesh
+# Costruzione a pezzi (coda di lavori) e vita
+
+const CHUNK := 20.0
+const BUDGET_USEC := 3000
+
+# colori per bioma (03-mondi): valle, montagna, caverna, ponti
+const P := [
+	{"tile": Color("d29ab4"), "tile_b": Color("8a4f72"), "slab": Color("a87494"), "slab_b": Color("6a4664"),
+		"wall": Color("bd8ea6"), "wall_b": Color("74506b"), "moss": Color("a6d23a"), "moss_b": Color("5f9a2c"),
+		"bark": Color("c98a4e"), "bark_b": Color("8a5430"), "drip": Color("a6d23a"), "drip_b": Color("6fa82c"),
+		"crate": Color("ffb547"), "crate_b": Color("e07a2a"), "rock": Color("a87896"), "rock_b": Color("5e3a5a")},
+	{"tile": Color("cdbad6"), "tile_b": Color("8a7aa4"), "slab": Color("a898bc"), "slab_b": Color("665884"),
+		"wall": Color("b8a0bc"), "wall_b": Color("6a5680"), "moss": Color("ffffff"), "moss_b": Color("d8e4ff"),
+		"bark": Color("b8683e"), "bark_b": Color("7a3a20"), "drip": Color("ffffff"), "drip_b": Color("dce6ff"),
+		"crate": Color("b87ae8"), "crate_b": Color("7a3ab8"), "rock": Color("b4a0bc"), "rock_b": Color("6e5a80")},
+	{"tile": Color("9c80c4"), "tile_b": Color("5a3e88"), "slab": Color("6c5098"), "slab_b": Color("362660"),
+		"wall": Color("5e4a88"), "wall_b": Color("2a1e48"), "moss": Color("ff8ad8"), "moss_b": Color("c04aa0"),
+		"bark": Color("b07450"), "bark_b": Color("6a3a28"), "drip": Color("ff8ad8"), "drip_b": Color("c04aa0"),
+		"crate": Color("7ab8f4"), "crate_b": Color("3a74c0"), "rock": Color("8670b0"), "rock_b": Color("3e2e64")},
+	{"tile": Color("de9058"), "tile_b": Color("9a5028"), "slab": Color("b06a3c"), "slab_b": Color("70381c"),
+		"wall": Color("b06a3c"), "wall_b": Color("6a3a1e"), "moss": Color("a6d23a"), "moss_b": Color("5f9a2c"),
+		"bark": Color("c88048"), "bark_b": Color("8a4a26"), "drip": Color("ffd84a"), "drip_b": Color("e8a82a"),
+		"crate": Color("ff6a5a"), "crate_b": Color("c83a3a"), "rock": Color("c48aa0"), "rock_b": Color("6e4058")},
+]
+const TREE_PAL := [[Color("ff8a5c"), Color("e8503a")], [Color("ffcf4a"), Color("f39a1e")], [Color("ff9ac8"), Color("e0589a")], [Color("ffb35c"), Color("f07a2a")]]
+const CRY_PAL := [[Color("ffc0f0"), Color("e05ad0")], [Color("c0e8ff"), Color("4aa0ff")], [Color("e0c8ff"), Color("9a5aff")], [Color("fff0a0"), Color("ffb030")], [Color("b8fff0"), Color("30d0c0")]]
+const FLAG_PAL := [Color("b05ae0"), Color("ff6a9a"), Color("ffa04a"), Color("4ad0c0"), Color("ffd84a")]
+
+var jobs: Array = []        # Callable
+var player_d := 0.0         # lo aggiorna il gioco: la vita si anima solo vicino a lui
+var life := 1.0             # densità della vita (1 alta, 0.5 bassa qualità)
+var t := 0.0
+
+
+func _process(delta: float) -> void:
+	t += delta
+	_run_jobs(BUDGET_USEC if jobs.size() < 30 else BUDGET_USEC * 2)
+	_life()
+
+
+func _run_jobs(budget: int) -> void:
+	var t0 := Time.get_ticks_usec()
+	while not jobs.is_empty() and Time.get_ticks_usec() - t0 < budget:
+		var j: Callable = jobs.pop_front()
+		j.call()
+
+
+## Esegue subito i lavori in coda (al massimo n; -1 tutti).
+func flush(n := -1) -> void:
+	while not jobs.is_empty() and n != 0:
+		var j: Callable = jobs.pop_front()
+		j.call()
+		n -= 1
+
 
 func _build(seg: Dictionary) -> void:
-	var mb := MB.new()
-	var b: int = seg.biome
-	match b:
+	seg.wob = []
+	for r in seg.runes:
+		r.p = pos(seg, r.s, r.x, r.y)
+	jobs.append(_job_core.bind(seg))
+	var s0: float = -40.0 if seg.first else PAD
+	var s := s0
+	var k := 0
+	while s < seg.len - PAD - 0.01:
+		var e := minf(s + CHUNK, seg.len - PAD)
+		jobs.append(_job_chunk.bind(seg, s, e, k))
+		s = e
+		k += 1
+	jobs.append(_job_far.bind(seg))
+
+
+func _vr(seg: Dictionary, k: int) -> RandomNumberGenerator:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash([seg.vseed, k])
+	return r
+
+
+## Base del segmento: X a destra, Y su, Z indietro (avanti = -Z come per i personaggi).
+func _B(seg: Dictionary) -> Basis:
+	return Basis(seg.r, Vector3.UP, -seg.d)
+
+
+func _T(seg: Dictionary, s: float, x: float, y: float, rot := Vector3.ZERO, sc := Vector3.ONE) -> Transform3D:
+	return Transform3D(_B(seg) * Basis.from_euler(rot) * Basis.from_scale(sc), pos(seg, s, x, y))
+
+
+func _tint(c: Color, k: int) -> Color:
+	match k % 4:
 		0:
-			_build_forest(seg, mb)
+			return c
 		1:
-			_build_mountain(seg, mb)
+			return c.lightened(0.05)
 		2:
-			_build_cave(seg, mb)
-		3:
-			_build_bridge(seg, mb)
-	_build_pad(seg, mb)
-	if seg.new_biome or seg.first:
-		_build_gate(seg, mb)
-	_build_obstacles(seg, mb)
+			return c.darkened(0.05)
+	return c.lightened(0.09)
+
+
+func _hf(a: float, b: float) -> float:
+	return fposmod(sin(a * 12.9898 + b * 78.233) * 43758.5453, 1.0)
+
+
+func _wob(seg: Dictionary, n: Node3D, kind: String, amp: float, freq: float, ph := -1.0) -> void:
+	if ph < 0.0:
+		ph = randf() * TAU
+	seg.wob.append({"n": n, "k": kind, "a": amp, "f": freq, "ph": ph, "base": n.position, "rot": n.rotation, "sc": n.scale})
+
+
+func _node(seg: Dictionary, mesh: Mesh, x: Transform3D, mt: Material, shadow := true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = mb.commit()
-	mi.extra_cull_margin = 2.0
+	mi.mesh = mesh
+	mi.material_override = mt
+	mi.transform = x
+	if not shadow:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	seg.node.add_child(mi)
+	return mi
+
+
+## Vita: isole che galleggiano, pulcini e rane che saltano, nuvole che vanno, anelli che girano.
+func _life() -> void:
+	for seg in segs:
+		if seg.d0 > player_d + 150.0 or seg.d0 + seg.len < player_d - 30.0:
+			continue
+		for w in seg.wob:
+			if not is_instance_valid(w.n):
+				continue
+			var n: Node3D = w.n
+			var ph: float = t * w.f + w.ph
+			match w.k:
+				"bob":
+					n.position = w.base + Vector3(0, sin(ph) * w.a, 0)
+					n.rotation.y = w.rot.y + sin(ph * 0.3) * 0.1
+				"hop":
+					var hop: float = absf(sin(ph)) * w.a
+					n.position = w.base + Vector3(0, hop, 0)
+					var k2 := 0.12 if hop < 0.02 else -0.05
+					n.scale = w.sc * Vector3(1.0 + k2, 1.0 - k2, 1.0 + k2)
+					n.rotation.y = w.rot.y + floor(ph / PI) * 0.9
+				"spin":
+					n.rotation.y = w.rot.y + ph
+				"drift":
+					n.position = w.base + Vector3(sin(ph) * w.a, sin(ph * 1.7) * w.a * 0.1, cos(ph * 0.8) * w.a * 0.5)
+				"squash":
+					var k3: float = sin(ph) * w.a
+					n.scale = w.sc * Vector3(1.0 - k3, 1.0 + k3 * 2.0, 1.0 - k3)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Lavori
+
+func _alive(seg: Dictionary) -> bool:
+	return is_instance_valid(seg.node) and seg.node.is_inside_tree()
+
+
+## Ostacoli, piazzola, portale, anelli, rune e potenziamenti: quello che serve al gioco.
+func _job_core(seg: Dictionary) -> void:
+	if not _alive(seg):
+		return
+	var mg := Kit.Merge.new()
+	_build_pad(seg, mg)
+	if seg.new_biome or seg.first:
+		_build_gate(seg, mg)
+	_build_obstacles(seg, mg)
+	mg.commit(seg.node)
+	_build_rings(seg)
 	_build_runes(seg)
 	_build_pickups(seg)
-	_build_cards(seg)
 
 
-## Intervalli di sentiero pieno (senza buchi); i "narrow" lasciano una sola corsia.
-func _solid_spans(seg: Dictionary, from: float, to: float) -> Array:
+## Un pezzo di 20 m: piano del sentiero, bordi, vita vicina.
+func _job_chunk(seg: Dictionary, s0: float, s1: float, k: int) -> void:
+	if not _alive(seg):
+		return
+	var vr := _vr(seg, k)
+	var mg := Kit.Merge.new()
+	for sp in _spans(seg, s0, s1):
+		if seg.biome == 3:
+			_planks(seg, mg, sp[0], sp[1], sp[2])
+		else:
+			_tiles(seg, mg, sp[0], sp[1], sp[2])
+	match seg.biome:
+		0:
+			_dress_valley(seg, mg, s0, s1, vr)
+		1:
+			_dress_mountain(seg, mg, s0, s1, vr)
+		2:
+			_dress_cave(seg, mg, s0, s1, vr)
+		3:
+			_dress_bridge(seg, mg, s0, s1, vr)
+	mg.commit(seg.node)
+
+
+## Paesaggio lontano del segmento (isole, rovine, cascate, montagne, arcate).
+func _job_far(seg: Dictionary) -> void:
+	if not _alive(seg):
+		return
+	var vr := _vr(seg, 999)
+	var mg := Kit.Merge.new()
+	var mf := Kit.Merge.new()
+	match seg.biome:
+		0:
+			_far_valley(seg, mg, mf, vr)
+		1:
+			_far_mountain(seg, mg, mf, vr)
+		2:
+			_far_cave(seg, mg, mf, vr)
+		3:
+			_far_bridge(seg, mg, mf, vr)
+	mg.commit(seg.node)
+	mf.commit(seg.node, false)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Piano del sentiero
+
+## Intervalli pieni tra a e b (senza buchi); i "narrow" lasciano solo le corsie in lanes.
+func _spans(seg: Dictionary, a: float, b: float) -> Array:
 	var cuts := []
 	for o in seg.obs:
 		if o.type == "gap" or o.type == "narrow":
 			cuts.append(o)
-	cuts.sort_custom(func(a, c): return a.s0 < c.s0)
+	cuts.sort_custom(func(x, y): return x.s0 < y.s0)
 	var spans := []
-	var cur := from
+	var cur := a
 	for o in cuts:
+		if o.s1 <= cur:
+			continue
+		if o.s0 >= b:
+			break
 		if o.s0 > cur:
 			spans.append([cur, o.s0, 7])
 		if o.type == "narrow":
-			spans.append([o.s0, o.s1, o.lanes])
+			spans.append([maxf(o.s0, cur), minf(o.s1, b), o.lanes])
 		cur = o.s1
-	if cur < to:
-		spans.append([cur, to, 7])
+	if cur < b:
+		spans.append([cur, b, 7])
 	return spans
 
 
-## Lastra del sentiero tra s0 e s1 (segue scale e avvallamenti a passi).
-func _deck(seg: Dictionary, mb: MB, mat: Material, side: Material, s0: float, s1: float, thick: float, lanes := 7, xw := W) -> void:
-	var s := s0
-	var side_faces = 2 | 16 | 32 if seg.kind == "flat" else 2 | 4 | 8 | 16 | 32
-	while s < s1 - 0.01:
-		var step := s1 - s
-		if seg.kind == "sag":
-			step = 3.0
-		elif seg.kind == "stairs":
-			if s < seg.stair0 - 0.01:
-				step = seg.stair0 - s
-			elif s < seg.stair1 - 0.01:
-				step = 1.0
-		var e := minf(s + step, s1)
-		var ym := ground_y(seg, (s + e) * 0.5)
-		var len_ := e - s
-		if lanes == 7:
-			var c: Vector3 = seg.o + seg.d * ((s + e) * 0.5)
-			c.y = ym - thick * 0.5
-			mb.obox(mat, c, seg.d, seg.r, Vector3(xw, thick, len_ + 0.02), Color.WHITE, 1)
-			mb.obox(side, c, seg.d, seg.r, Vector3(xw, thick, len_ + 0.02), Color(0.92, 0.95, 0.95), side_faces)
+## Righe di lastre (lunghe tl, allineate su tutto il segmento; sulle scale un gradino a riga).
+func _rows(seg: Dictionary, a: float, b: float, tl: float) -> Array:
+	var out := []
+	var s := a
+	while s < b - 0.05:
+		var e: float
+		if seg.kind == "stairs" and s >= seg.stair0 - 0.001 and s < seg.stair1 - 0.001:
+			e = seg.stair0 + floorf(s - seg.stair0 + 1.0001)
 		else:
+			e = (floorf(s / tl + 0.0001) + 1.0) * tl
+			if seg.kind == "stairs" and s < seg.stair0 - 0.001 and e > seg.stair0:
+				e = seg.stair0
+		e = minf(e, b)
+		out.append([s, e])
+		s = e
+	return out
+
+
+## Lastre di pietra sfalsate su un lastrone (valle, montagna, caverna).
+func _tiles(seg: Dictionary, mg: Kit.Merge, a: float, b: float, lanes: int) -> void:
+	var p: Dictionary = P[seg.biome]
+	var dm := Kit.wm("deck")
+	var thick: float = [1.6, 2.2, 1.2][seg.biome]
+	var flat: bool = seg.kind == "flat"
+	var tl := 1.5
+	for rw in _rows(seg, a, b, tl):
+		var rs: float = rw[0]
+		var re: float = rw[1]
+		var ln := re - rs
+		if ln < 0.2:
+			continue
+		var mid := (rs + re) * 0.5
+		var ri := int(floorf(rs / tl + 0.01))
+		var tiles: Array
+		if lanes == 7:
+			tiles = [[-2.0, 1.92], [0.0, 1.92], [2.0, 1.92]] if ri % 2 == 0 else [[-2.52, 0.94], [-1.0, 1.92], [1.0, 1.92], [2.52, 0.94]]
+		else:
+			tiles = []
 			for li in 3:
 				if lanes & (1 << li):
-					var c2: Vector3 = seg.o + seg.d * ((s + e) * 0.5) + seg.r * LANES[li]
-					c2.y = ym - thick * 0.5
-					mb.obox(mat, c2, seg.d, seg.r, Vector3(2.0, thick, len_ + 0.02), Color.WHITE)
-		s = e
+					tiles.append([LANES[li], 1.92])
+		for i in tiles.size():
+			var tx: float = tiles[i][0]
+			var tw: float = tiles[i][1]
+			var j := _hf(ri + seg.d0, i)
+			var top := _tint(p.tile, int(j * 4.0))
+			mg.box(_T(seg, mid, tx, -0.2 + (j - 0.5) * 0.03, Vector3(0, (j - 0.5) * 0.02, 0)), Vector3(tw, 0.4, ln - 0.08), 0.12, top, p.tile_b, dm, 8, 5)
+		if not flat:
+			_slab(seg, mg, mid, ln + 0.02, lanes, thick, p)
+	if flat:
+		_slab(seg, mg, (a + b) * 0.5, b - a, lanes, thick, p)
 
 
-func _build_pad(seg: Dictionary, mb: MB) -> void:
-	# piazzola della curva alla fine del segmento
+func _slab(seg: Dictionary, mg: Kit.Merge, mid: float, ln: float, lanes: int, thick: float, p: Dictionary) -> void:
+	var dm := Kit.wm("deck")
+	if lanes == 7:
+		mg.box(_T(seg, mid, 0.0, -0.36 - thick * 0.5), Vector3(W + 0.3, thick, ln), 0.3, p.slab, p.slab_b, dm, 10, 5)
+	else:
+		for li in 3:
+			if lanes & (1 << li):
+				mg.box(_T(seg, mid, LANES[li], -0.36 - thick * 0.5), Vector3(2.0, thick, ln), 0.25, p.slab, p.slab_b, dm, 10, 5)
+
+
+## Assi di legno di traverso con i chiodini, travi sotto (ponti); seguono l'avvallamento del ponte.
+func _planks(seg: Dictionary, mg: Kit.Merge, a: float, b: float, lanes: int) -> void:
+	var p: Dictionary = P[3]
+	var dm := Kit.wm("deck")
+	var pm := Kit.wm("plastic")
+	var tl := 0.95
+	for rw in _rows(seg, a, b, tl):
+		var rs: float = rw[0]
+		var re: float = rw[1]
+		var ln := re - rs
+		if ln < 0.3:
+			continue
+		var mid := (rs + re) * 0.5
+		var slope := atan((ground_y(seg, re) - ground_y(seg, rs)) / ln)
+		var ri := int(floorf(rs / tl + 0.01))
+		var j := _hf(ri + seg.d0, 3.0)
+		var top := _tint(p.tile, int(j * 4.0))
+		var bot := _tint(p.tile_b, int(j * 4.0))
+		var xs := [[0.0, W + 0.2]] if lanes == 7 else []
+		if lanes != 7:
+			for li in 3:
+				if lanes & (1 << li):
+					xs.append([LANES[li], 1.9])
+		for xw in xs:
+			mg.box(_T(seg, mid, xw[0], -0.12, Vector3(slope, (j - 0.5) * 0.03, 0)), Vector3(xw[1], 0.24, ln - 0.1), 0.08, top, bot, dm, 8, 5)
+			for k in [-1, 1]:
+				mg.ball(_T(seg, mid, xw[0] + k * (xw[1] * 0.5 - 0.25), 0.0, Vector3.ZERO, Vector3(0.05, 0.03, 0.05)), Color("ffd36a"), Color("d89a2a"), pm, 6, 3)
+		if ri % 4 == 0:
+			mg.stick(pos(seg, mid, -W * 0.5 - 0.1, -0.38), pos(seg, mid, W * 0.5 + 0.1, -0.38), 0.13, p.wall, p.wall_b, dm, 6)
+	# travi lunghe sotto le assi
+	if lanes == 7:
+		for k in [-1, 1]:
+			var s := a
+			while s < b - 0.1:
+				var e := minf(s + 3.0, b)
+				mg.stick(pos(seg, s, k * 2.3, -0.42), pos(seg, e, k * 2.3, -0.42), 0.12, p.wall_b.lightened(0.1), p.wall_b, dm, 6)
+				s = e
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Piazzola della curva, portale del bioma
+
+func _build_pad(seg: Dictionary, mg: Kit.Merge) -> void:
+	var b: int = seg.biome
+	var p: Dictionary = P[b]
 	var c: Vector3 = seg.o + seg.d * seg.len
 	c.y = seg.y1
-	var b: int = seg.biome
-	var top: Material = [M.stone, M.stone_warm, M.cave, M.grass][b]
-	var side: Material = [M.wall, M.cliff, M.wall_dark, M.cliff][b]
-	var th := 2.0 if b != 3 else 3.0
-	mb.obox(top, c + Vector3(0, -th * 0.5, 0), seg.d, seg.r, Vector3(PAD * 2, th, PAD * 2), Color.WHITE, 1)
-	mb.obox(side, c + Vector3(0, -th * 0.5, 0), seg.d, seg.r, Vector3(PAD * 2, th, PAD * 2), Color(0.92, 0.95, 0.95), 2 | 4 | 8 | 16 | 32)
-	if b == 3:
-		# isoletta: zolla di roccia sotto
-		mb.cone(M.cliff, c + Vector3(0, -th, 0), c + Vector3(0, -th - 9.0, 0), PAD * 1.3, 6)
-	# pilastri agli angoli esterni (lato opposto alla curva)
+	var B := _B(seg)
+	var dm := Kit.wm("deck")
+	var mm := Kit.wm("matte")
 	var out: Vector3 = seg.r * -seg.turn
+	if b == 3:
+		# isoletta sospesa: prato, zolla di roccia sotto, assi sopra
+		mg.box(Transform3D(B, c + Vector3(0, -0.55, 0)), Vector3(PAD * 2 + 0.6, 1.1, PAD * 2 + 0.6), 0.45, p.moss, p.moss_b, dm, 12, 7)
+		mg.ball(Transform3D(B * Basis.from_scale(Vector3(PAD * 1.2, 5.5, PAD * 1.15)), c + Vector3(0, -5.9, 0)), p.rock, p.rock_b, mm, 14, 8)
+		for i in 8:
+			var a := TAU * i / 8.0 + 0.3
+			mg.ball(Transform3D(B * Basis.from_scale(Vector3(0.5, 0.28, 0.5)), c + Vector3(cos(a) * (PAD + 0.1), -0.05, sin(a) * (PAD + 0.1))), p.moss, p.moss_b, mm, 10, 5)
+		for i in 6:
+			var xx := -PAD + 0.6 + i * (PAD * 2 - 1.2) / 5.0
+			var cc: Vector3 = c + seg.r * xx
+			mg.box(Transform3D(B * Basis.from_euler(Vector3(0, 1.5708, 0)), cc + Vector3(0, 0.04, 0)), Vector3(PAD * 2 - 0.4, 0.14, 1.0), 0.06, _tint(p.tile, i), p.tile_b, dm, 8, 3)
+		var back: Vector3 = c + seg.d * (PAD - 0.4)
+		for k in [-1, 1]:
+			var pp: Vector3 = back + seg.r * (k * (PAD - 0.4))
+			mg.box(Transform3D(B, pp + Vector3(0, 0.7, 0)), Vector3(0.3, 1.5, 0.3), 0.12, p.wall, p.wall_b, mm, 8, 5)
+		_rope(mg, back + seg.r * -(PAD - 0.4) + Vector3(0, 1.2, 0), back + seg.r * (PAD - 0.4) + Vector3(0, 1.2, 0), 0.25)
+		return
+	var th: float = [2.0, 2.4, 1.6][b]
+	mg.box(Transform3D(B, c + Vector3(0, -0.36 - th * 0.5, 0)), Vector3(PAD * 2 + 0.3, th, PAD * 2 + 0.3), 0.35, p.slab, p.slab_b, dm, 10, 5)
+	for i in 4:
+		for j in 4:
+			var tc: Vector3 = c + seg.r * (-PAD + 0.875 + i * 1.75) + seg.d * (-PAD + 0.875 + j * 1.75)
+			mg.box(Transform3D(B, tc + Vector3(0, -0.2, 0)), Vector3(1.68, 0.4, 1.68), 0.12, _tint(p.tile, i * 3 + j), p.tile_b, dm, 8, 5)
+	# pilastri agli angoli esterni e muretto davanti alla corsa (dà l'idea del muro di curva)
 	for k in [-1, 1]:
-		var p: Vector3 = c + seg.d * (PAD - 0.4) + out * (k * (PAD - 0.4))
-		mb.obox(side, p + Vector3(0, 0.6, 0), seg.d, seg.r, Vector3(0.8, 1.2, 0.8))
-	# muretto dietro (il bordo davanti alla corsa) solo a metà: dà l'idea del muro di curva
-	var back: Vector3 = c + seg.d * (PAD - 0.4)
-	if b != 3:
-		mb.obox(side, back + Vector3(0, 0.35, 0), seg.d, seg.r, Vector3(PAD * 2 - 1.6, 0.7, 0.6))
-	else:
-		mb.cyl(M.rope, back + seg.r * -PAD + Vector3(0, 0.8, 0), back + seg.r * PAD + Vector3(0, 0.8, 0), 0.05, 4)
+		var pp: Vector3 = c + seg.d * (PAD - 0.4) + out * (k * (PAD - 0.4))
+		mg.box(Transform3D(B, pp + Vector3(0, 0.55, 0)), Vector3(0.9, 1.3, 0.9), 0.22, p.wall, p.wall_b, mm, 10, 5)
+		mg.ball(Transform3D(B * Basis.from_scale(Vector3(0.5, 0.18, 0.5)), pp + Vector3(0, 1.22, 0)), p.moss, p.moss_b, mm, 10, 5)
+	var back2: Vector3 = c + seg.d * (PAD - 0.4)
+	var n := 3
+	for i in n:
+		var xx := -PAD + 0.8 + (i + 0.5) * (PAD * 2 - 1.6) / n
+		mg.box(Transform3D(B, back2 + seg.r * xx + Vector3(0, 0.32, 0)), Vector3((PAD * 2 - 1.6) / n - 0.08, 0.7 - i % 2 * 0.1, 0.62), 0.18, _tint(p.wall, i), p.wall_b, mm, 10, 5)
 
 
-func _build_gate(seg: Dictionary, mb: MB) -> void:
-	# portale all'ingresso di un bioma
+func _build_gate(seg: Dictionary, mg: Kit.Merge) -> void:
 	var b: int = seg.biome
-	var s = PAD + 2.0 if not seg.first else 20.0
-	var p := pos(seg, s, 0.0)
-	var mat: Material = [M.wall, M.cliff, M.cliff_dark, M.wall][b]
-	var hgt := 6.5 if b != 2 else 8.0
+	var p: Dictionary = P[b]
+	var s: float = PAD + 2.0 if not seg.first else 20.0
+	var mm := Kit.wm("matte")
+	var hgt := 6.5 if b != 2 else 7.5
 	for k in [-1, 1]:
-		mb.obox(mat, p + seg.r * (k * 3.9) + Vector3(0, hgt * 0.5 - 1.0, 0), seg.d, seg.r, Vector3(1.4, hgt + 2.0, 1.6))
-	mb.obox(mat, p + Vector3(0, hgt + 0.2, 0), seg.d, seg.r, Vector3(9.2, 1.4, 1.8))
+		var y := -1.0
+		var i := 0
+		while y < hgt - 0.5:
+			var bh := 1.2 + _hf(i, k) * 0.3
+			mg.box(_T(seg, s, k * 3.95 + (_hf(i, k + 3) - 0.5) * 0.1, y + bh * 0.5, Vector3(0, (_hf(i, k) - 0.5) * 0.1, 0)), Vector3(1.4, bh - 0.06, 1.5), 0.25, _tint(p.wall, i), p.wall_b, mm, 10, 5)
+			y += bh
+			i += 1
+	mg.box(_T(seg, s, 0.0, hgt + 0.2), Vector3(9.4, 1.3, 1.8), 0.4, p.wall.lightened(0.05), p.wall_b, mm, 12, 7)
+	mg.ball(_T(seg, s, -1.5, hgt + 0.85, Vector3.ZERO, Vector3(2.4, 0.5, 1.1)), p.moss, p.moss_b, mm, 12, 6)
+	mg.ball(_T(seg, s, 2.4, hgt + 0.8, Vector3.ZERO, Vector3(1.4, 0.4, 1.0)), p.moss, p.moss_b, mm, 12, 6)
+	# sopra il portale: la runa del bioma che brilla
+	mg.box(_T(seg, s, 0.0, hgt + 0.2, Vector3(0, 0, PI * 0.25)), Vector3(0.8, 0.8, 1.86), 0.2, Color("ffe08a"), Color("f0a83a"), Kit.wm("glow"), 10, 5)
 	if b == 2:
 		# la bocca della caverna: roccia sopra e ai lati
-		mb.obox(M.cliff_dark, p + Vector3(0, hgt + 4.0, -0.0) + seg.d * 3.0, seg.d, seg.r, Vector3(40, 7, 8))
+		var cave := Kit.wm("far")
+		mg.box(_T(seg, s + 3.0, 0.0, hgt + 4.5), Vector3(40, 7, 8), 2.5, p.wall, p.wall_b, cave, 12, 7)
 		for k in [-1, 1]:
-			mb.obox(M.cliff_dark, p + seg.r * (k * 13.0) + Vector3(0, 2.0, 0) + seg.d * 3.0, seg.d, seg.r, Vector3(18, 16, 8))
-	mb.obox(M.moss, p + Vector3(0, hgt + 0.95, 0), seg.d, seg.r, Vector3(9.4, 0.2, 2.0), Color.WHITE, 1)
+			mg.box(_T(seg, s + 3.0, k * 13.0, 3.0), Vector3(18, 18, 8), 2.5, p.wall, p.wall_b, cave, 12, 7)
 
 
-func _parapet(seg: Dictionary, mb: MB, side_x: float, s0: float, s1: float, mat: Material, cap: Material) -> void:
-	var s := s0
-	while s < s1 - 1.0:
-		var e := minf(s + 2.6, s1)
-		var ym := ground_y(seg, (s + e) * 0.5)
-		var pc: Vector3 = seg.o + seg.d * ((s + e) * 0.5) + seg.r * side_x
-		pc.y = ym + 0.4
-		mb.obox(mat, pc, seg.d, seg.r, Vector3(0.7, 0.9 + (0.0 if rng.randf() < 0.8 else -0.4), e - s - 0.1))
-		if rng.randf() < 0.5:
-			mb.obox(cap, pc + Vector3(0, 0.47, 0), seg.d, seg.r, Vector3(0.76, 0.08, e - s - 0.1), Color.WHITE, 1)
-		s = e
-		# pilastro ogni tanto
-		if rng.randf() < 0.22:
-			var pp: Vector3 = seg.o + seg.d * s + seg.r * side_x
-			pp.y = ground_y(seg, s) + 0.85
-			mb.obox(mat, pp, seg.d, seg.r, Vector3(1.0, 1.7, 1.0))
-			mb.obox(mat, pp + Vector3(0, 0.95, 0), seg.d, seg.r, Vector3(1.15, 0.25, 1.15))
+# ---------------------------------------------------------------------------------------------------------
+# Ostacoli (stessa geometria di gioco di prima, modelli giocattolo)
 
-
-func _gaps_in(seg: Dictionary, s: float, margin := 1.0) -> bool:
-	for o in seg.obs:
-		if (o.type == "gap" or o.type == "narrow") and s > o.s0 - margin and s < o.s1 + margin:
-			return true
-	return false
-
-
-func _build_forest(seg: Dictionary, mb: MB) -> void:
-	var s0: float = PAD if not seg.first else -10.0
-	var s1: float = seg.len - PAD
-	for sp in _solid_spans(seg, s0, s1):
-		_deck(seg, mb, M.stone, M.wall, sp[0], sp[1], 2.4, sp[2])
-		if sp[2] == 7:
-			for side in [-1, 1]:
-				_parapet(seg, mb, side * (W * 0.5 + 0.35), sp[0] + 0.5, sp[1] - 0.5, M.wall, M.moss)
-	# piloni dell'antica strada rialzata
-	var s := s0 + 6.0
-	while s < s1:
-		if not _gaps_in(seg, s, 2.0):
-			var p := pos(seg, s, 0.0, -2.4)
-			mb.obox(M.wall, p + Vector3(0, -6.0, 0), seg.d, seg.r, Vector3(W * 0.7, 12.0, 2.4), Color(0.85, 0.9, 0.9), 4 | 8 | 16 | 32)
-		s += 14.0
-
-
-func _build_mountain(seg: Dictionary, mb: MB) -> void:
-	var s0: float = PAD if not seg.first else -10.0
-	var s1: float = seg.len - PAD
-	# la parete di roccia sta dal lato della prossima curva? no: dal lato opposto al vuoto, alternato
-	var wall_side = -1.0 if seg.h != 2 else 1.0
-	for sp in _solid_spans(seg, s0, s1):
-		_deck(seg, mb, M.stone_warm, M.cliff, sp[0], sp[1], 3.0, sp[2])
-		if sp[2] == 7:
-			_parapet(seg, mb, -wall_side * (W * 0.5 + 0.35), sp[0] + 0.5, sp[1] - 0.5, M.wall, M.moss)
-	# parete di roccia alta a tratti
-	var s := s0
-	while s < s1:
-		var e := minf(s + rng.randf_range(6.0, 12.0), s1)
-		var hgt := rng.randf_range(9.0, 22.0)
-		var c := pos(seg, (s + e) * 0.5, wall_side * (W * 0.5 + 2.2), hgt * 0.5 - 3.0)
-		mb.obox(M.cliff, c, seg.d, seg.r, Vector3(3.6 + rng.randf() * 2.0, hgt, e - s + 0.3))
-		if rng.randf() < 0.4:
-			mb.obox(M.moss, c + Vector3(0, hgt * 0.5, 0), seg.d, seg.r, Vector3(4.0, 0.4, e - s), Color.WHITE, 1)
-		s = e
-	# massi caduti ai piedi della parete
-	for k in int(seg.len / 25.0):
-		var rs := rng.randf_range(s0 + 4, s1 - 4)
-		if _gaps_in(seg, rs, 2.0):
-			continue
-		var c2 := pos(seg, rs, wall_side * (W * 0.5 + 0.1), 0.4)
-		mb.obox(M.cliff, c2, seg.d.rotated(Vector3.UP, rng.randf()), seg.r.rotated(Vector3.UP, rng.randf()), Vector3(1.2, 0.9, 1.1))
-	# pali con stendardi sul lato del vuoto
-	s = s0 + 8.0
-	while s < s1 - 4.0:
-		if not _gaps_in(seg, s, 1.5):
-			var base := pos(seg, s, -wall_side * (W * 0.5 + 0.35), 0.8)
-			mb.cyl(M.bark, base, base + Vector3(0, 4.2, 0), 0.12, 5)
-			mb.obox(M.banner, base + Vector3(0, 3.9, 0), seg.d, seg.r, Vector3(0.3, 0.25, 0.3))
-			if not seg.has("flags"):
-				seg.flags = []
-			seg.flags.append(base + Vector3(0, 3.9, 0))
-		s += rng.randf_range(16.0, 26.0)
-	# il fianco di montagna sotto il sentiero
-	var mid: Vector3 = pos(seg, seg.len * 0.5, wall_side * 1.0, -10.0)
-	mb.obox(M.cliff, mid, seg.d, seg.r, Vector3(W * 0.8, 14.0, seg.len - PAD * 2 - 0.5), Color(0.85, 0.9, 0.95), 16 | 32)
-
-
-func _build_cave(seg: Dictionary, mb: MB) -> void:
-	var s0: float = PAD if not seg.first else -10.0
-	var s1: float = seg.len - PAD
-	for sp in _solid_spans(seg, s0, s1):
-		_deck(seg, mb, M.cave, M.wall_dark, sp[0], sp[1], 1.6, sp[2])
-	# pilastrini con le rune ai bordi
-	var s := s0 + 2.0
-	while s < s1 - 1.0:
-		if not _gaps_in(seg, s, 1.0):
-			for side in [-1, 1]:
-				var p := pos(seg, s, side * (W * 0.5 + 0.3), 0.55)
-				mb.obox(M.wall_dark, p, seg.d, seg.r, Vector3(0.7, 1.1, 0.7))
-		s += 5.0
-	# parete sinistra con le nicchie (le statue sono quinte) e soffitto con stalattiti
-	var lx := -(W * 0.5 + 7.0)
-	s = s0
-	while s < s1:
-		var e := minf(s + 9.0, s1)
-		var c := pos(seg, (s + e) * 0.5, lx - 2.0, 6.0)
-		mb.obox(M.cliff_dark, c, seg.d, seg.r, Vector3(4.0, 20.0, e - s + 0.2))
-		# arco della nicchia
-		mb.obox(M.wall_dark, pos(seg, s, lx + 0.2, 4.5), seg.d, seg.r, Vector3(1.4, 11.0, 1.2))
-		s = e
-	# soffitto largo (il bordo resta nella nebbia) e tante stalattiti
-	var cy := 14.0
-	var cc := pos(seg, (s0 + s1) * 0.5, 10.0, cy)
-	mb.obox(M.ceiling, cc, seg.d, seg.r, Vector3(110.0, 2.0, s1 - s0 + 0.2), Color.WHITE, 2)
-	for k in int((s1 - s0) / 1.6):
-		var rs := rng.randf_range(s0, s1)
-		var rx := rng.randf_range(-22.0, 30.0)
-		var top := pos(seg, rs, rx, cy - 1.0)
-		var ln := rng.randf_range(2.0, 7.5) * (0.6 if absf(rx) < 4.0 else 1.0)
-		mb.cone(M.stal, top, top + Vector3(0, -ln, 0), rng.randf_range(0.5, 1.6), 6)
-	# scogli bassi nel lago a destra (sopra ci vanno i cristalli dipinti)
-	for k in int(seg.len / 22.0):
-		var rs2 := rng.randf_range(s0, s1)
-		var p2 := pos(seg, rs2, rng.randf_range(10.0, 30.0), -4.9)
-		mb.obox(M.cave, p2, seg.d.rotated(Vector3.UP, rng.randf()), seg.r.rotated(Vector3.UP, rng.randf()), Vector3(rng.randf_range(3.0, 6.0), 1.0, rng.randf_range(3.0, 6.0)))
-	# arcate dell'antico ponte sul lago, lontano a destra (come nel concept)
-	var sa := s0
-	while sa < s1:
-		var pa := pos(seg, sa, 46.0, -5.0)
-		mb.obox(M.wall_dark, pa + Vector3(0, 6.0, 0), seg.d, seg.r, Vector3(3.0, 12.0, 2.5))
-		var pb := pos(seg, minf(sa + 12.0, s1), 46.0, -5.0)
-		mb.obox(M.wall_dark, (pa + pb) * 0.5 + Vector3(0, 12.5, 0), seg.d, seg.r, Vector3(3.0, 2.0, 12.0))
-		sa += 12.0
-
-
-func _build_bridge(seg: Dictionary, mb: MB) -> void:
-	var s0: float = PAD if not seg.first else -10.0
-	var s1: float = seg.len - PAD
-	for sp in _solid_spans(seg, s0, s1):
-		_deck(seg, mb, M.planks, M.wood, sp[0], sp[1], 0.25, sp[2])
-	# travi sotto le assi e corrimano di corda tra pali
-	var s := s0
-	var prev := {}
-	while s <= s1 + 0.01:
-		for side in [-1, 1]:
-			var base := pos(seg, s, side * (W * 0.5 + 0.15), 0.0)
-			mb.obox(M.wood, base + Vector3(0, 0.55, 0), seg.d, seg.r, Vector3(0.28, 1.3, 0.28))
-			if prev.has(side):
-				var a: Vector3 = prev[side]
-				mb.cyl(M.rope, a + Vector3(0, 1.0, 0), base + Vector3(0, 1.0, 0), 0.06, 4)
-				mb.cyl(M.rope, a + Vector3(0, 0.55, 0), base + Vector3(0, 0.55, 0), 0.04, 4)
-				mb.cyl(M.rope, a + Vector3(0, -0.15, 0), base + Vector3(0, -0.15, 0), 0.05, 4)
-			prev[side] = base
-		s += 4.0
-	# ancoraggi grossi all'inizio e alla fine
-	for ss in [s0, s1]:
-		for side in [-1, 1]:
-			var p := pos(seg, ss, side * (W * 0.5 + 0.4), 0.0)
-			mb.obox(M.wood, p + Vector3(0, 0.7, 0), seg.d, seg.r, Vector3(0.6, 2.2, 0.6))
-			mb.obox(M.moss, p + Vector3(0, 1.85, 0), seg.d, seg.r, Vector3(0.66, 0.12, 0.66), Color.WHITE, 1)
-
-
-## Tende di viti che pendono da una trave (da x0 a x1 sul lato destro del segmento), con foglioline.
-func _vines(seg: Dictionary, mb: MB, p: Vector3, x0: float, x1: float, top: float, bottom: float, n: int) -> void:
-	for k in n:
-		var fx := lerpf(x0, x1, (k + 0.5) / n)
-		var b := bottom + (0.15 if k % 3 == 1 else 0.0) + rng.randf_range(-0.05, 0.1)
-		var a: Vector3 = p + seg.r * fx + Vector3(0, top, 0)
-		var e: Vector3 = p + seg.r * (fx + rng.randf_range(-0.1, 0.1)) + Vector3(0, b, 0)
-		mb.cyl(M.vine, a, e, 0.035, 4)
-		for j in 3:
-			var q := a.lerp(e, (j + 0.6) / 3.0)
-			mb.cone(M.leaf, q, q + seg.d * 0.12 + seg.r * (0.12 if j % 2 else -0.12) + Vector3(0, -0.08, 0), 0.07, 3)
-
-
-func _crate(seg: Dictionary, mb: MB, p: Vector3, size: float, rot: float) -> void:
-	var d: Vector3 = seg.d.rotated(Vector3.UP, rot)
-	var r: Vector3 = seg.r.rotated(Vector3.UP, rot)
-	var c := p + Vector3(0, size * 0.5, 0)
-	# corpo leggermente rientrato + coperchio smussato: niente cubo pieno
-	mb.obox(M.crate, c, d, r, Vector3(size * 0.94, size * 0.94, size * 0.94))
-	mb.obox(M.crate, c + Vector3(0, size * 0.47, 0), d, r, Vector3(size * 0.86, 0.08, size * 0.86))
-	# assi orizzontali: righe scure sulle quattro facce
-	for j in 3:
-		var y := -size * 0.47 + size * 0.94 * (j + 1) / 4.0
-		mb.obox(M.crate_edge, c + Vector3(0, y, 0), d, r, Vector3(size * 0.96, 0.03, size * 0.96), Color.WHITE, 4 | 8 | 16 | 32)
-	# montanti e staffe di ferro agli angoli
+## Tronco tondo con le facce ad anelli, muschio (neve, gelatina rosa, miele) che cola, due piedini.
+func _log(seg: Dictionary, mg: Kit.Merge, s: float, p: Dictionary) -> void:
+	var mm := Kit.wm("plastic")
+	mg.box(_T(seg, s, 0.0, 0.38), Vector3(6.6, 0.76, 0.76), 0.38, p.bark, p.bark_b, mm, 16, 9)
 	for k in [-1, 1]:
-		for j in [-1, 1]:
-			var e: Vector3 = c + r * (k * size * 0.47) + d * (j * size * 0.47)
-			mb.obox(M.crate_edge, e, d, r, Vector3(0.12, size * 0.98, 0.12))
-			for yy in [-1, 1]:
-				mb.obox(M.iron, e + Vector3(0, yy * size * 0.4, 0), d, r, Vector3(0.16, 0.12, 0.16))
-	# viti che la avvolgono, con foglioline
-	var vy := c + Vector3(0, size * 0.12, 0)
-	mb.obox(M.vine, vy, d, r, Vector3(size + 0.04, 0.06, size + 0.04), Color.WHITE, 4 | 8 | 16 | 32)
-	mb.obox(M.vine, c + r * (size * 0.2), d, r, Vector3(0.06, size + 0.04, size + 0.04), Color.WHITE, 1 | 4 | 8)
-	for k in 6:
-		var a3 := TAU * k / 6.0
-		var q := vy + (r * cos(a3) + d * sin(a3)) * size * 0.52
-		mb.cone(M.leaf, q, q + Vector3(0, 0.1, 0) + (r * cos(a3) + d * sin(a3)) * 0.12, 0.07, 3)
+		mg.ball(_T(seg, s, k * 3.28, 0.38, Vector3.ZERO, Vector3(0.08, 0.34, 0.34)), Color("f6d08a"), Color("e0a85a"), mm, 14, 7)
+		mg.add(Kit.s_torus(0.12, 18, 5), _T(seg, s, k * 3.34, 0.38, Vector3(0, 0, PI * 0.5), Vector3(0.2, 0.2, 0.2)), Color("c8884a"), Color("a86a3a"), mm)
+		mg.ball(_T(seg, s, k * 2.3, 0.08, Vector3.ZERO, Vector3(0.28, 0.16, 0.3)), p.bark_b, p.bark_b.darkened(0.2), mm, 10, 5)
+	for i in 4:
+		var x := -2.3 + i * 1.5 + (_hf(s, i) - 0.5) * 0.6
+		mg.ball(_T(seg, s, x, 0.72, Vector3.ZERO, Vector3(0.55, 0.14, 0.4)), p.drip, p.drip_b, mm, 12, 6)
+		mg.ball(_T(seg, s, x + 0.15, 0.55, Vector3.ZERO, Vector3(0.12, 0.2, 0.12)), p.drip, p.drip_b, mm, 8, 5)
 
 
-func _build_obstacles(seg: Dictionary, mb: MB) -> void:
+## Cassa arrotondata con le assi a croce e i borchie agli angoli (04-oggetti).
+func _crate(seg: Dictionary, mg: Kit.Merge, s: float, x: float, size: float, ct: Color, cb: Color, yaw := 0.0, y0 := 0.0) -> void:
+	var mm := Kit.wm("plastic")
+	var B := _B(seg) * Basis(Vector3.UP, yaw)
+	var c := pos(seg, s, x, y0 + size * 0.5)
+	mg.box(Transform3D(B, c), Vector3.ONE * size, size * 0.16, ct, cb, mm, 12, 7)
+	for f in [-1, 1]:
+		for k in [-1, 1]:
+			mg.box(Transform3D(B * Basis(Vector3.BACK, k * 0.78), c + B.z * f * size * 0.5), Vector3(size * 0.95, size * 0.13, 0.08), 0.04, cb.lightened(0.08), cb.darkened(0.1), mm, 8, 3)
+	for k in 4:
+		var cx := (k % 2 - 0.5) * size * 0.84
+		var cy := (int(k / 2) - 0.5) * size * 0.84
+		for f in [-1, 1]:
+			mg.ball(Transform3D(B * Basis.from_scale(Vector3.ONE * size * 0.065), c + B.x * cx + B.y * cy + B.z * f * size * 0.5), Color("ffe08a"), Color("e0a83a"), mm, 8, 4)
+
+
+## Masso: due-tre blocchi tondi accostati (04-oggetti).
+func _boulder(seg: Dictionary, mg: Kit.Merge, s: float, x: float, p: Dictionary, snow: bool) -> void:
+	var mm := Kit.wm("matte")
+	var j := _hf(s, x)
+	mg.box(_T(seg, s, x - 0.15, 0.55, Vector3(0.1, 0.5 + j, 0.08)), Vector3(1.3, 1.1, 1.15), 0.42, p.rock, p.rock_b, mm, 10, 7)
+	mg.box(_T(seg, s, x + 0.35, 0.4, Vector3(-0.1, j * 2.0, -0.12)), Vector3(0.9, 0.8, 0.95), 0.32, _tint(p.rock, 1), p.rock_b, mm, 10, 7)
+	if snow:
+		mg.ball(_T(seg, s, x - 0.15, 1.08, Vector3.ZERO, Vector3(0.62, 0.16, 0.56)), Color("ffffff"), Color("dfe8ff"), mm, 10, 5)
+	else:
+		mg.ball(_T(seg, s, x - 0.3, 1.06, Vector3.ZERO, Vector3(0.45, 0.12, 0.4)), p.moss, p.moss_b, mm, 10, 5)
+
+
+## Ciuffo di cristalli lucidi che brillano (caverna), anche come decorazione.
+func _crystals(mg: Kit.Merge, x: Transform3D, ci: int, n: int, size: float, vr: RandomNumberGenerator) -> void:
+	var gm := Kit.wm("glow")
+	for k in n:
+		var c: Array = CRY_PAL[(ci + (1 if k % 3 == 2 else 0)) % CRY_PAL.size()]
+		var a := TAU * k / n + vr.randf() * 0.5
+		var r := 0.0 if k == 0 else 0.3 * size
+		var h := size * (1.6 if k == 0 else vr.randf_range(0.7, 1.2))
+		var w := size * (0.32 if k == 0 else vr.randf_range(0.18, 0.26))
+		var tilt := Vector3(sin(a) * 0.35, vr.randf() * TAU, -cos(a) * 0.35) if k > 0 else Vector3(0, vr.randf(), 0)
+		mg.add(Kit.s_gem(6), x * Kit.xf(Vector3(cos(a) * r, 0, sin(a) * r), tilt, Vector3(w, h, w)), c[0], c[1], gm)
+
+
+func _build_obstacles(seg: Dictionary, mg: Kit.Merge) -> void:
 	var b: int = seg.biome
+	var p: Dictionary = P[b]
+	var mm := Kit.wm("matte")
+	var pm := Kit.wm("plastic")
+	var vr := _vr(seg, 500)
 	for o in seg.obs:
 		var sm: float = (o.s0 + o.s1) * 0.5
 		match o.type:
 			"hurdle":
-				var p := pos(seg, sm, 0.0)
-				match b:
-					0:
-						mb.obox(M.wall, p + Vector3(0, 0.38, 0), seg.d, seg.r, Vector3(W, 0.76, 0.7))
-						mb.obox(M.moss, p + Vector3(0, 0.78, 0), seg.d, seg.r, Vector3(W, 0.06, 0.74), Color.WHITE, 1)
-					1:
-						mb.cyl(M.bark, p + seg.r * -3.4 + Vector3(0, 0.4, 0), p + seg.r * 3.4 + Vector3(0, 0.45, 0), 0.38, 8)
-					2:
-						mb.cyl(M.wall_dark, p + seg.r * -3.4 + Vector3(0, 0.38, 0), p + seg.r * 3.4 + Vector3(0, 0.38, 0), 0.38, 8)
-					3:
-						# tronco muschioso caduto di traverso sul ponte
-						mb.cyl(M.bark, p + seg.r * -3.5 + Vector3(0, 0.36, 0), p + seg.r * 3.5 + Vector3(0, 0.4, 0), 0.36, 10)
-						mb.obox(M.moss, p + Vector3(0, 0.72, 0), seg.d, seg.r, Vector3(4.0, 0.08, 0.4), Color.WHITE, 1)
+				_log(seg, mg, sm, p)
 			"arch":
-				var p := pos(seg, sm, 0.0)
 				match b:
 					0:
+						# pilastri di pietra, trave col muschio e la tenda di viti che ondeggia
 						for k in [-1, 1]:
-							mb.obox(M.wall, p + seg.r * (k * 3.4) + Vector3(0, 1.5, 0), seg.d, seg.r, Vector3(0.9, 3.0, 0.9))
-						mb.obox(M.wall, p + Vector3(0, 2.6, 0), seg.d, seg.r, Vector3(7.6, 0.9, 0.9))
-						_vines(seg, mb, p, -2.9, 2.9, 2.15, 1.2, 14)
-						mb.obox(M.moss, p + Vector3(0, 3.1, 0), seg.d, seg.r, Vector3(7.8, 0.25, 1.0))
+							for i in 3:
+								mg.box(_T(seg, sm, k * 3.4, 0.5 + i * 0.95), Vector3(0.9 - i * 0.06, 0.9, 0.9 - i * 0.06), 0.22, _tint(p.wall, i + k), p.wall_b, mm, 10, 5)
+						mg.box(_T(seg, sm, 0.0, 2.75), Vector3(7.6, 0.8, 0.95), 0.35, p.wall, p.wall_b, mm, 12, 7)
+						mg.ball(_T(seg, sm, -1.2, 3.12, Vector3.ZERO, Vector3(2.6, 0.32, 0.6)), p.moss, p.moss_b, mm, 12, 6)
+						_vine_curtain(seg, mg, sm, 2.4, 1.25, 13, Color("ff8fc0"), vr)
 					1:
+						# corda tesa con gli stendardi (scivoli sotto)
 						for k in [-1, 1]:
-							mb.cyl(M.bark, p + seg.r * (k * 3.4), p + seg.r * (k * 3.4) + Vector3(0, 2.6, 0), 0.12, 5)
-						mb.cyl(M.rope, p + seg.r * -3.4 + Vector3(0, 2.0, 0), p + seg.r * 3.4 + Vector3(0, 2.0, 0), 0.06, 4)
+							mg.box(_T(seg, sm, k * 3.4, 1.35), Vector3(0.26, 2.9, 0.26), 0.12, p.bark, p.bark_b, pm, 8, 5)
+							mg.ball(_T(seg, sm, k * 3.4, 2.85, Vector3.ZERO, Vector3.ONE * 0.2), Color("ffd84a"), Color("e8a82a"), pm, 8, 5)
+						_rope(mg, pos(seg, sm, -3.4, 2.45), pos(seg, sm, 3.4, 2.45), 0.3)
 						for k in 7:
-							var fx := -3.0 + k
-							var fp: Vector3 = p + seg.r * fx + Vector3(0, 1.6, 0)
-							mb.obox(M.banner if k % 2 == 0 else M.flag2, fp, seg.d, seg.r, Vector3(0.6, 0.8, 0.06))
+							var fx := -2.85 + k * 0.95
+							var c: Color = FLAG_PAL[k % FLAG_PAL.size()]
+							_pennant(seg, mg, sm, fx, 2.28 + absf(fx) * 0.04, 0.85, c, vr.randf() * TAU)
 					2:
+						# fila di stalattiti che scendono fino a 1,25 m
+						mg.box(_T(seg, sm, 0.0, 5.6), Vector3(8.4, 1.4, 1.8), 0.6, p.wall, p.wall_b, mm, 12, 7)
 						for k in 9:
 							var fx2 := -3.2 + k * 0.8
-							var top: Vector3 = p + seg.r * fx2 + Vector3(0, 5.0, 0)
-							mb.cone(M.cliff_dark, top, p + seg.r * fx2 + Vector3(0, 1.2 + (k % 3) * 0.15, 0), 0.55, 5)
-						mb.obox(M.cliff_dark, p + Vector3(0, 5.4, 0), seg.d, seg.r, Vector3(8.0, 1.2, 1.6))
+							var low := 1.25 + (k % 3) * 0.12
+							var top := 5.2
+							mg.add(Kit.s_cone(10, 5, 0.9), _T(seg, sm, fx2, top, Vector3(PI, 0, 0), Vector3(0.42, top - low, 0.42)), Color("c8a8f0"), Color("6a5aa8"), mm)
+							mg.ball(_T(seg, sm, fx2, low + 0.12, Vector3.ZERO, Vector3.ONE * 0.09), Color("c8ffff"), Color("7ae0ff"), Kit.wm("glow"), 8, 4)
 					3:
+						# arco di rovi: pali, trave tonda, viti con le foglie arancio
 						for k in [-1, 1]:
-							mb.obox(M.wood, p + seg.r * (k * 3.3) + Vector3(0, 1.4, 0), seg.d, seg.r, Vector3(0.35, 2.8, 0.35))
-						# arco di rovi: trave con la tenda di viti
-						mb.cyl(M.bark, p + seg.r * -3.6 + Vector3(0, 2.0, 0), p + seg.r * 3.6 + Vector3(0, 2.0, 0), 0.25, 8)
-						_vines(seg, mb, p, -3.0, 3.0, 1.9, 1.2, 13)
+							mg.box(_T(seg, sm, k * 3.35, 1.3), Vector3(0.34, 2.9, 0.34), 0.14, p.wall, p.wall_b, pm, 8, 5)
+						mg.box(_T(seg, sm, 0.0, 2.35), Vector3(7.4, 0.5, 0.5), 0.25, p.bark, p.bark_b, pm, 12, 7)
+						_vine_curtain(seg, mg, sm, 2.15, 1.25, 13, Color("ffa04a"), vr)
 			"block":
 				for li in 3:
 					if not (o.lanes & (1 << li)):
 						continue
-					var p := pos(seg, sm, LANES[li])
+					var x: float = LANES[li]
+					var j := _hf(sm + li, seg.d0)
 					match b:
 						0:
-							mb.obox(M.wall, p + Vector3(0, 0.5, 0), seg.d.rotated(Vector3.UP, 0.15), seg.r.rotated(Vector3.UP, 0.15), Vector3(1.4, 1.0, 1.1))
-							mb.obox(M.wall, p + Vector3(0.3, 1.2, 0.1), seg.d.rotated(Vector3.UP, -0.3), seg.r.rotated(Vector3.UP, -0.3), Vector3(0.8, 0.5, 0.7))
-							mb.obox(M.moss, p + Vector3(0, 1.02, 0), seg.d, seg.r, Vector3(1.3, 0.06, 1.0), Color.WHITE, 1)
+							if j < 0.6:
+								_crate(seg, mg, sm, x, 1.3, p.crate, p.crate_b, (j - 0.3) * 0.3)
+							else:
+								_boulder(seg, mg, sm, x, p, false)
 						1:
-							mb.obox(M.cliff, p + Vector3(0, 0.6, 0), seg.d.rotated(Vector3.UP, 0.5), seg.r.rotated(Vector3.UP, 0.5), Vector3(1.4, 1.2, 1.3))
-							mb.obox(M.cliff, p + Vector3(0.2, 1.3, 0), seg.d.rotated(Vector3.UP, 0.1), seg.r.rotated(Vector3.UP, 0.1), Vector3(0.9, 0.6, 0.9))
+							if j < 0.5:
+								_crate(seg, mg, sm, x, 1.3, p.crate, p.crate_b, (j - 0.25) * 0.4)
+							else:
+								_boulder(seg, mg, sm, x, p, true)
 						2:
-							var cm: Material = M.cry[rng.randi() % 4]
-							for k in 5:
-								var a := k * 1.3
-								var tip := p + Vector3(cos(a) * 0.55, 1.7 - k * 0.22, sin(a) * 0.55)
-								mb.cone(cm if k % 2 == 0 else M.cry[(k + li) % 4], p + Vector3(cos(a) * 0.2, 0.0, sin(a) * 0.2), tip, 0.32, 5)
+							if j < 0.7:
+								_crystals(mg, _T(seg, sm, x, 0.0), int(j * 10.0) % CRY_PAL.size(), 5, 0.95, vr)
+								mg.ball(_T(seg, sm, x, 0.02, Vector3.ZERO, Vector3(0.8, 0.15, 0.8)), p.rock, p.rock_b, mm, 10, 5)
+							else:
+								_crate(seg, mg, sm, x, 1.3, p.crate, p.crate_b, 0.1)
 						3:
-							_crate(seg, mb, p, 1.0, 0.15)
-							if rng.randf() < 0.5:
-								_crate(seg, mb, p + Vector3(0, 1.0, 0), 0.6, -0.4)
-	# anelli runici
-	for rs in seg.rings:
-		var ring := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 4.3
-		tm.outer_radius = 4.7
-		tm.rings = 24
-		tm.ring_segments = 4
-		ring.mesh = tm
-		ring.material_override = Mats.color(Color("fadc82"), 1.0)
-		seg.node.add_child(ring)
-		var p := pos(seg, rs, 0.0, 2.2)
-		ring.transform = Transform3D(Basis.looking_at(seg.d), p) * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
-		var g := MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(11, 11)
-		g.mesh = q
-		g.material_override = Mats.glow(Color(0.98, 0.86, 0.5), 0.55, 1, 0.3)
-		seg.node.add_child(g)
-		g.transform = Transform3D(Basis.looking_at(seg.d), p)
+							_crate(seg, mg, sm, x, 1.15, p.crate, p.crate_b, (j - 0.5) * 0.3)
+							if j < 0.5:
+								_crate(seg, mg, sm, x, 0.66, Color("ffb547"), Color("e07a2a"), -0.4, 1.15)
+			"gap":
+				# bordi rotti del buco: lastre storte e sassolini che cadono nel vuoto
+				if b != 3:
+					for k in 3:
+						var x2 := -2.0 + k * 2.0
+						mg.box(_T(seg, o.s0 + 0.25, x2 + (_hf(o.s0, k) - 0.5), -0.28, Vector3(0.25, 0.2, 0.15 * (k - 1))), Vector3(0.9, 0.3, 0.6), 0.1, _tint(p.tile, k), p.tile_b, mm, 8, 3)
+				else:
+					# assi spezzate che penzolano dalla corda
+					for k in [-1, 1]:
+						mg.box(_T(seg, o.s0 + 0.4, k * 2.2, -0.6, Vector3(0.9, 0, k * 0.3)), Vector3(1.4, 0.2, 0.8), 0.06, p.tile, p.tile_b, mm, 8, 3)
+	# muschio, neve e fiori sui bordi dei buchi si vedono meglio se la gente ci passa vicino: niente altro qui
+
+
+## Tenda di viti che pende da una trave: palline in fila che ondeggiano sempre di più verso il basso, fiori.
+func _vine_curtain(seg: Dictionary, mg: Kit.Merge, s: float, top: float, bottom: float, n: int, flower: Color, vr: RandomNumberGenerator) -> void:
+	var sw := Kit.wm("matte")
+	var p: Dictionary = P[0]
+	for k in n:
+		var vx := -2.85 + k * 5.7 / (n - 1)
+		var low := bottom + (0.12 if k % 3 == 1 else 0.0) + vr.randf_range(-0.03, 0.08)
+		var steps := 5
+		var ph := vr.randf() * TAU
+		for j in steps:
+			var y := top - (top - low) * j / (steps - 1)
+			var a := 0.012 + j * 0.022
+			mg.ball(_T(seg, s, vx, y, Vector3.ZERO, Vector3(0.13, 0.15, 0.13)), p.moss, p.moss_b, sw, 8, 5, a, ph)
+			if j % 2 == 1:
+				mg.ball(_T(seg, s, vx + (0.1 if j % 4 == 1 else -0.1), y, Vector3(0, 0, 0.5), Vector3(0.09, 0.04, 0.06)), Color("c8f05a"), Color("7ab83a"), sw, 6, 3, a, ph)
+		if vr.randf() < 0.4:
+			mg.ball(_T(seg, s, vx, low - 0.02, Vector3.ZERO, Vector3(0.08, 0.06, 0.08)), flower, flower.darkened(0.2), sw, 8, 4, 0.12, ph)
+
+
+## Bandierina a punta che sventola appesa alla corda.
+func _pennant(seg: Dictionary, mg: Kit.Merge, s: float, x: float, top: float, h: float, c: Color, ph: float) -> void:
+	var fm := Kit.wm("flag")
+	mg.box(_T(seg, s, x, top - h * 0.35, Vector3.ZERO), Vector3(0.5, h * 0.7, 0.05), 0.03, c, c.darkened(0.15), fm, 6, 3, 0.03, ph)
+	mg.box(_T(seg, s, x, top - h * 0.78, Vector3(0, 0, PI * 0.25)), Vector3(0.34, 0.34, 0.05), 0.03, c.darkened(0.08), c.darkened(0.18), fm, 6, 3, 0.07, ph)
+	mg.ball(_T(seg, s, x, top, Vector3.ZERO, Vector3(0.07, 0.07, 0.07)), Color("fff4d0"), Color("e8c88a"), Kit.wm("plastic"), 6, 3)
+
+
+## Corda che pende un po' tra due punti (4 tratti).
+func _rope(mg: Kit.Merge, a: Vector3, b: Vector3, sag: float) -> void:
+	var pm := Kit.wm("plastic")
+	var prev := a
+	for i in 4:
+		var u := (i + 1) / 4.0
+		var q := a.lerp(b, u) + Vector3(0, -sag * 4.0 * u * (1.0 - u), 0)
+		mg.stick(prev, q, 0.05, Color("f0c070"), Color("c08a3a"), pm, 6)
+		prev = q
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Rune (MultiMesh per segmento) e potenziamenti
-
-static var rune_mesh: QuadMesh
-static var rune_mat: ShaderMaterial
-
-
-static func rune_texture() -> ImageTexture:
-	# rombo con la spirale, 16x16, come nel concept
-	var rows := [
-		".......##.......",
-		"......#oo#......",
-		".....#oiio#.....",
-		"....#oi##io#....",
-		"...#oi#oo#io#...",
-		"..#oi#o##o#io#..",
-		".#oi#o#ii#o#io#.",
-		"#oi#o#i##i#o#io#",
-		"#oi#o#i##i#o#io#",
-		".#oi#o#ii#o#io#.",
-		"..#oi#o##o#io#..",
-		"...#oi#oo#io#...",
-		"....#oi##io#....",
-		".....#oiio#.....",
-		"......#oo#......",
-		".......##.......",
-	]
-	var im := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-	for y in 16:
-		for x in 16:
-			var ch: String = rows[y][x]
-			var c := Color(0, 0, 0, 0)
-			match ch:
-				"#":
-					c = Color("e6faff")
-				"o":
-					c = Color("8ec8ff")
-				"i":
-					c = Color("aae0ff")
-			im.set_pixel(x, y, c)
-	return ImageTexture.create_from_image(im)
-
-
-func _rune_assets() -> void:
-	if rune_mesh != null:
-		return
-	rune_mesh = QuadMesh.new()
-	rune_mesh.size = Vector2(0.8, 0.8)
-	rune_mat = ShaderMaterial.new()
-	rune_mat.shader = Mats.CARD
-	rune_mat.set_shader_parameter("tex", rune_texture())
-	rune_mat.set_shader_parameter("emission", 1.0)
-	rune_mat.set_shader_parameter("bob", 0.12)
-	rune_mat.set_shader_parameter("fog_mul", 0.6)
-
+# Rune, potenziamenti, anelli
 
 func _build_runes(seg: Dictionary) -> void:
 	if seg.runes.is_empty():
 		return
-	_rune_assets()
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = rune_mesh
+	mm.mesh = Props.rune()
 	mm.instance_count = seg.runes.size()
+	var B := _B(seg) * Basis.from_scale(Vector3.ONE * 1.25)
 	for i in seg.runes.size():
 		var r: Dictionary = seg.runes[i]
-		r.p = pos(seg, r.s, r.x, r.y)
-		mm.set_instance_transform(i, Transform3D(Basis(), r.p))
+		mm.set_instance_transform(i, Transform3D(B, r.p) if not r.taken else Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3(0, -999, 0)))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	mi.material_override = rune_mat
+	mi.material_override = Props.rune_mat()
 	mi.extra_cull_margin = 3.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	seg.node.add_child(mi)
 	seg.mm = mm
+	seg.rune_b = B
 
 
 func hide_rune(seg: Dictionary, i: int) -> void:
@@ -779,18 +884,7 @@ func hide_rune(seg: Dictionary, i: int) -> void:
 
 func move_rune(seg: Dictionary, i: int, p: Vector3) -> void:
 	if seg.has("mm"):
-		seg.mm.set_instance_transform(i, Transform3D(Basis(), p))
-
-
-static var power_tex := {}
-
-
-static func power_icon(id: String) -> ImageTexture:
-	if power_tex.has(id):
-		return power_tex[id]
-	var t := Icons.power(id)
-	power_tex[id] = t
-	return t
+		seg.mm.set_instance_transform(i, Transform3D(seg.rune_b, p))
 
 
 func _build_pickups(seg: Dictionary) -> void:
@@ -798,219 +892,521 @@ func _build_pickups(seg: Dictionary) -> void:
 		var n := Node3D.new()
 		seg.node.add_child(n)
 		n.position = pos(seg, p.s, p.x, p.y)
-		var orb := MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(2.2, 2.2)
-		orb.mesh = q
-		orb.material_override = Mats.glow((G.POWERS[p.type].col as Color), 0.9, 0, 0.4)
-		n.add_child(orb)
+		var col: Color = G.POWERS[p.type].col
 		var ic := MeshInstance3D.new()
-		var q2 := QuadMesh.new()
-		q2.size = Vector2(1.1, 1.1)
-		ic.mesh = q2
-		var m := ShaderMaterial.new()
-		m.shader = Mats.CARD
-		m.set_shader_parameter("tex", power_icon(p.type))
-		m.set_shader_parameter("emission", 1.0)
-		m.set_shader_parameter("bob", 0.2)
-		m.set_shader_parameter("fog_mul", 0.5)
-		ic.material_override = m
+		ic.mesh = Props.power(p.type)
+		ic.material_override = Props.power_mat()
+		ic.scale = Vector3.ONE * 1.7
 		n.add_child(ic)
+		# bolla trasparente attorno (lo scudo ci vive dentro), alone a terra, scintille
+		var bub := MeshInstance3D.new()
+		bub.mesh = Kit.ball(0.75, Color.WHITE, Color.WHITE, Vector3.ONE, 16, 10)
+		bub.material_override = Fx.bubble_mat(col)
+		bub.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(bub)
+		var ring := MeshInstance3D.new()
+		ring.mesh = Kit.single(Kit.s_torus(0.08, 24, 4), col.lightened(0.4), col)
+		ring.material_override = Kit.m({"rough": 0.3, "rim": 0.2, "glow": 0.8, "fade": false})
+		ring.position = Vector3(0, -p.y + 0.06, 0)
+		ring.scale = Vector3(0.8, 0.5, 0.8)
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(ring)
+		_wob(seg, ring, "spin", 0.0, 1.4)
+		var sp := Fx.sparkles(col, 6)
+		n.add_child(sp)
+		sp.emitting = true
 		p.node = n
-		# il bagliore guarda sempre la camera: lo gira il gioco
-		orb.set_meta("face", true)
+
+
+func _build_rings(seg: Dictionary) -> void:
+	for rs in seg.rings:
+		var holder := Node3D.new()
+		holder.transform = Transform3D(_B(seg) * Basis(Vector3.RIGHT, PI * 0.5), pos(seg, rs, 0.0, 2.2))
+		seg.node.add_child(holder)
+		var ring := MeshInstance3D.new()
+		var _pfmg: ArrayMesh = Kit.cached("runering")
+		if _pfmg == null:
+			var mg := Kit.Merge.new()
+			mg.add(Kit.s_torus(0.05, 40, 6), Kit.xf(Vector3.ZERO, Vector3.ZERO, Vector3.ONE * 4.5), Color("ffe680"), Color("f0a020"), null)
+			for k in 8:
+				var a := TAU * k / 8.0
+				mg.ball(Kit.xf(Vector3(cos(a), 0, sin(a)) * 4.5, Vector3.ZERO, Vector3.ONE * 0.32), Color("fff6c0"), Color("ffc040"), null, 10, 6)
+			_pfmg = Kit.store("runering", mg)
+		ring.mesh = _pfmg
+		ring.material_override = Kit.m({"rough": 0.25, "rim": 0.35, "glow": 0.5})
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(ring)
+		_wob(seg, ring, "spin", 0.0, 0.6)
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Quinte dipinte e paesaggio
+# Decorazioni vicine (un pezzo di 20 m alla volta)
 
-func _card(seg: Dictionary, name: String, s: float, x: float, y: float, h: float, bob := 0.0, sway := 0.0, fog := 1.0, em := 0.0) -> void:
-	var c := Mats.card_node("res://assets/cards/%s.png" % name, h, bob, sway, fog, em)
-	seg.node.add_child(c)
-	var p: Vector3 = seg.o + seg.d * s + seg.r * x
-	p.y = ground_y(seg, clampf(s, 0.0, seg.len)) + y
-	c.position = (p * 16.0).round() / 16.0  # sulla griglia di 1/16 m: niente tremolio tra i cartoncini
-
-
-## Bagliore additivo: fascio di luce (verticale, guarda il sentiero) o pozza di luce a terra.
-func _glow(seg: Dictionary, s: float, x: float, y: float, size: Vector2, col: Color, power: float, shape: int, ground := false) -> void:
-	var g := MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = size
-	if ground:
-		q.orientation = PlaneMesh.FACE_Y
-	g.mesh = q
-	g.material_override = Mats.glow(col, power, shape, 0.0 if shape == 3 else 0.15)
-	seg.node.add_child(g)
-	var p: Vector3 = seg.o + seg.d * s + seg.r * x
-	p.y = ground_y(seg, clampf(s, 0.0, seg.len)) + y
-	if ground:
-		g.position = p
-	else:
-		g.transform = Transform3D(Basis.looking_at(seg.d) * Basis(Vector3.FORWARD, 0.35), p + Vector3(0, size.y * 0.5, 0))
+## Lato per una cosa grande: lontano dall'inizio dove arrivava il segmento prima, e alla fine non sul lato
+## della curva (finirebbe davanti al nuovo tratto).
+func _side_for(seg: Dictionary, s: float, vr: RandomNumberGenerator) -> float:
+	var side := -1.0 if vr.randf() < 0.5 else 1.0
+	if s < 45.0 and side == seg.avoid:
+		side = -side
+	if s > seg.len - 22.0 and side == float(seg.turn):
+		side = -side
+	return side
 
 
-## Fogliame fitto ai bordi del sentiero.
-func _edge_foliage(seg: Dictionary, y_in: float, kinds: Array, every: float, both := true) -> void:
-	var L: float = seg.len
-	# lontano dalle piazzole: alla curva il fogliame finiva davanti alla corsa, sembrava in mezzo alla strada
-	var s := PAD + 8.0 + rng.randf_range(0.0, every)
-	if seg.first:
-		s = 24.0
-	while s < L - PAD - 8.0:
-		if not _gaps_in(seg, s, 1.5):
-			for side in ([-1, 1] if both else [1]):
-				if rng.randf() < 0.75:
-					var k: String = kinds[rng.randi() % kinds.size()]
-					var h: float = {"ferns": 1.0, "flowers": 0.8, "bush": 1.0, "mushrooms": 0.9, "crystals": 1.1}[k] * rng.randf_range(0.8, 1.3)
-					_card(seg, k, s + rng.randf_range(-1.0, 1.0), side * (W * 0.5 + rng.randf_range(0.9, 1.5)), y_in, h, 0.0, 0.08, 1.0, 0.4 if k == "crystals" or k == "mushrooms" else 0.0)
-		s += every * rng.randf_range(0.6, 1.4)
+func _tree(mg: Kit.Merge, x: Transform3D, sz: float, vr: RandomNumberGenerator) -> void:
+	var mm := Kit.wm("matte")
+	mg.box(x * Kit.xf(Vector3(0, 0.8 * sz, 0)), Vector3(0.36, 1.6, 0.36) * sz, 0.18 * sz, Color("b0703e"), Color("7c4826"), mm, 8, 5)
+	mg.box(x * Kit.xf(Vector3(0.25 * sz, 1.05 * sz, 0), Vector3(0, 0, -0.8)), Vector3(0.16, 0.6, 0.16) * sz, 0.08 * sz, Color("b0703e"), Color("8c5430"), mm, 6, 3)
+	var ph := vr.randf() * TAU
+	if vr.randf() < 0.25:
+		# lecca-lecca: disco a spirale rosa e crema
+		var cm := Kit.wm("plastic")
+		mg.ball(x * Kit.xf(Vector3(0, 2.1 * sz, 0), Vector3.ZERO, Vector3(0.95, 0.95, 0.3) * sz), Color("ff9ac8"), Color("e0589a"), cm, 16, 8, 0.05 * sz, ph)
+		for k in 2:
+			mg.add(Kit.s_torus(0.12, 20, 5), x * Kit.xf(Vector3(0, 2.1 * sz, 0.18 * sz), Vector3(PI * 0.5, 0, 0), Vector3.ONE * (0.32 + k * 0.32) * sz), Color("fff4e0"), Color("ffd8c0"), cm, 0.05 * sz, ph)
+		return
+	var col: Array = TREE_PAL[vr.randi() % TREE_PAL.size()]
+	for k in 3:
+		var r := sz * vr.randf_range(0.55, 0.8)
+		mg.ball(x * Kit.xf(Vector3(vr.randf_range(-0.45, 0.45) * sz, (1.7 + vr.randf_range(-0.1, 0.45)) * sz, vr.randf_range(-0.3, 0.3) * sz), Vector3.ZERO, Vector3.ONE * r), col[0], col[1], mm, 14, 8, 0.07 * sz, ph)
 
 
-func _waterfall(seg: Dictionary, s: float, x: float, top: float, h: float, w: float) -> void:
-	# falesia con cascata che guarda il sentiero
+func _flower(mg: Kit.Merge, x: Transform3D, vr: RandomNumberGenerator) -> void:
+	var mm := Kit.wm("matte")
+	var ph := vr.randf() * TAU
+	mg.box(x * Kit.xf(Vector3(0, 0.15, 0)), Vector3(0.06, 0.3, 0.06), 0.03, Color("a6d23a"), Color("5f9a2c"), mm, 6, 3, 0.02, ph)
+	var cols := [Color("ff8fc0"), Color("fff07a"), Color("9fd8ff"), Color("ffffff"), Color("ffa04a")]
+	var pc: Color = cols[vr.randi() % cols.size()]
+	for k in 5:
+		var a := TAU * k / 5.0
+		mg.ball(x * Kit.xf(Vector3(cos(a) * 0.07, 0.32, sin(a) * 0.07), Vector3.ZERO, Vector3(0.06, 0.03, 0.06)), pc, pc.darkened(0.15), mm, 8, 4, 0.06, ph)
+	mg.ball(x * Kit.xf(Vector3(0, 0.34, 0), Vector3.ZERO, Vector3.ONE * 0.045), Color("ffd24a"), Color("f39a1e"), mm, 8, 4, 0.06, ph)
+
+
+func _critter(seg: Dictionary, mesh: Mesh, x: Transform3D, amp: float, freq: float) -> void:
+	var n := _node(seg, mesh, x, Kit.m({"rough": 0.5, "rim": 0.2}))
+	_wob(seg, n, "hop", amp, freq)
+
+
+func _dress_valley(seg: Dictionary, mg: Kit.Merge, s0: float, s1: float, vr: RandomNumberGenerator) -> void:
+	var p: Dictionary = P[0]
+	var mm := Kit.wm("matte")
+	# muretti ai lati, con muschio, fiori, caramelle di pietra e qualche pulcino
+	for sp in _spans(seg, s0, s1):
+		if sp[2] != 7:
+			continue
+		for side in [-1.0, 1.0]:
+			var s: float = sp[0] + 0.1
+			while s < sp[1] - 0.4:
+				var ln := minf(vr.randf_range(1.3, 1.9), sp[1] - s)
+				var h := vr.randf_range(0.55, 0.8)
+				var mid := s + ln * 0.5
+				mg.box(_T(seg, mid, side * (W * 0.5 + 0.45), h * 0.5 - 0.1, Vector3(0, vr.randf_range(-0.03, 0.03), 0)), Vector3(0.9, h, ln - 0.06), 0.16, _tint(p.wall, vr.randi()), p.wall_b, mm, 10, 5)
+				if vr.randf() < 0.45:
+					mg.ball(_T(seg, mid + vr.randf_range(-0.3, 0.3), side * (W * 0.5 + 0.45), h - 0.08, Vector3.ZERO, Vector3(0.42, 0.15, 0.5)), p.moss, p.moss_b, mm, 10, 5, 0.01, vr.randf() * 6.0)
+				if vr.randf() < 0.3 * life:
+					_flower(mg, _T(seg, mid, side * (W * 0.5 + 0.45 + vr.randf_range(-0.2, 0.2)), h - 0.1), vr)
+				if vr.randf() < 0.22:
+					var cc: Color = [Color("ffb04a"), Color("ff7aa8"), Color("ffd84a")][vr.randi() % 3]
+					mg.box(_T(seg, mid, side * (W * 0.5 - 0.15), 0.12, Vector3(0, vr.randf() * 3.0, 0)), Vector3(0.24, 0.24, 0.24), 0.06, cc, cc.darkened(0.15), Kit.wm("plastic"), 6, 3)
+				if vr.randf() < 0.07 * life and not seg.first:
+					_critter(seg, Props.chick(), _T(seg, mid, side * (W * 0.5 + 0.45), h - 0.1, Vector3(0, PI * 0.5 * side, 0)), 0.12, vr.randf_range(2.0, 3.0))
+				s += ln
+	# piloni dell'antica strada rialzata
+	var k := ceili(s0 / 14.0)
+	while k * 14.0 < s1:
+		var s := k * 14.0
+		if not _gaps_in(seg, s, 2.0):
+			mg.box(_T(seg, s, 0.0, -9.5), Vector3(W * 0.7, 15.0, 2.4), 0.5, p.slab.darkened(0.05), p.slab_b.darkened(0.2), mm, 10, 5)
+			mg.ball(_T(seg, s, 0.0, -2.2, Vector3.ZERO, Vector3(W * 0.36, 0.3, 1.3)), p.moss, p.moss_b, mm, 10, 5)
+		k += 1
+	# alberi su isolette accanto alla strada
+	if vr.randf() < 0.85:
+		var s := vr.randf_range(s0, s1)
+		var side := _side_for(seg, s, vr)
+		var base := _T(seg, s, side * vr.randf_range(6.5, 9.5), vr.randf_range(-1.6, -0.6))
+		mg.box(base * Kit.xf(Vector3(0, -0.5, 0)), Vector3(3.2, 1.0, 3.2), 0.35, p.moss, p.moss_b, mm, 10, 5)
+		mg.ball(base * Kit.xf(Vector3(0, -1.5, 0), Vector3.ZERO, Vector3(1.4, 1.8, 1.4)), p.rock, p.rock_b, mm, 12, 7)
+		_tree(mg, base * Kit.xf(Vector3(vr.randf_range(-0.4, 0.4), 0, vr.randf_range(-0.4, 0.4))), vr.randf_range(1.1, 1.6), vr)
+		if vr.randf() < 0.6:
+			_flower(mg, base * Kit.xf(Vector3(1.0, 0, 0.8)), vr)
+			_flower(mg, base * Kit.xf(Vector3(-0.9, 0, -0.6)), vr)
+
+
+func _dress_mountain(seg: Dictionary, mg: Kit.Merge, s0: float, s1: float, vr: RandomNumberGenerator) -> void:
+	var p: Dictionary = P[1]
+	var mm := Kit.wm("matte")
+	var wall_side := -1.0 if seg.h != 2 else 1.0
+	var void_side := -wall_side
+	for sp in _spans(seg, s0, s1):
+		if sp[2] != 7:
+			continue
+		# sul lato del vuoto: rocce col cappuccio di neve
+		var s: float = sp[0] + 0.3
+		while s < sp[1] - 0.5:
+			var ln := vr.randf_range(1.0, 1.6)
+			var h := vr.randf_range(0.6, 1.1)
+			var mid := s + ln * 0.5
+			if vr.randf() < 0.8:
+				mg.box(_T(seg, mid, void_side * (W * 0.5 + 0.4), h * 0.5 - 0.15, Vector3(0, vr.randf_range(-0.2, 0.2), 0)), Vector3(0.85, h, ln * 0.85), 0.3, _tint(p.rock, vr.randi()), p.rock_b, mm, 10, 5)
+				mg.ball(_T(seg, mid, void_side * (W * 0.5 + 0.4), h - 0.12, Vector3.ZERO, Vector3(0.48, 0.17, ln * 0.48)), Color("ffffff"), Color("dfe8ff"), mm, 10, 5)
+			s += ln + vr.randf_range(0.2, 0.9)
+	# parete di roccia a blocchi tondi, neve in cima, qualche pino
+	var s := s0
+	while s < s1:
+		var e := minf(s + vr.randf_range(4.0, 8.0), s1)
+		var hgt := vr.randf_range(3.5, 10.0)
+		var w := vr.randf_range(3.0, 4.5)
+		var mid := (s + e) * 0.5
+		var wx: float = wall_side * (W * 0.5 + 1.6 + w * 0.5 + vr.randf_range(0.0, 1.4))
+		mg.box(_T(seg, mid, wx, hgt * 0.5 - 2.0, Vector3(0, vr.randf_range(-0.1, 0.1), 0)), Vector3(w, hgt, e - s + 0.4), 1.1, _tint(p.rock, vr.randi()), p.rock_b, mm, 10, 7)
+		mg.box(_T(seg, mid, wx, hgt - 1.9), Vector3(w + 0.2, 0.55, e - s + 0.5), 0.27, Color("ffffff"), Color("e4ecff"), mm, 10, 5)
+		if vr.randf() < 0.4:
+			mg.box(_T(seg, mid + vr.randf_range(-1.0, 1.0), wx + wall_side * 1.2, hgt + 1.2, Vector3(0, vr.randf(), 0)), Vector3(2.2, 2.6, 2.4), 0.8, _tint(p.rock, vr.randi()), p.rock_b, mm, 10, 7)
+		if vr.randf() < 0.35 * life:
+			_pine(mg, _T(seg, mid, wx, hgt - 1.7), vr.randf_range(0.8, 1.3), vr)
+		if vr.randf() < 0.5:
+			_boulder(seg, mg, mid, wall_side * (W * 0.5 + 0.9), p, true)
+		s = e
+	# pali con le bandierine sul lato del vuoto
+	var k := ceili(s0 / 18.0)
+	while k * 18.0 < s1:
+		var ps := k * 18.0 + 2.0
+		if not _gaps_in(seg, ps, 1.5) and not _gaps_in(seg, ps + 9.0, 1.5) and ps + 9.0 < seg.len - PAD:
+			var x := void_side * (W * 0.5 + 0.5)
+			for q in [ps, ps + 9.0]:
+				mg.box(_T(seg, q, x, 1.7), Vector3(0.22, 3.6, 0.22), 0.1, p.bark, p.bark_b, Kit.wm("plastic"), 8, 5)
+				mg.ball(_T(seg, q, x, 3.55, Vector3.ZERO, Vector3.ONE * 0.18), Color("ffd84a"), Color("e8a82a"), Kit.wm("plastic"), 8, 4)
+			_rope(mg, pos(seg, ps, x, 3.3), pos(seg, ps + 9.0, x, 3.3), 0.6)
+			for i in 6:
+				var u := (i + 0.5) / 6.0
+				var yy := 3.3 - 0.6 * 4.0 * u * (1.0 - u)
+				_pennant(seg, mg, ps + 9.0 * u, x, yy - 0.05, 0.8, FLAG_PAL[(i + k) % FLAG_PAL.size()], vr.randf() * TAU)
+		k += 1
+	# il fianco della montagna sotto il sentiero
+	var a := maxf(s0, PAD)
+	if s1 > a:
+		mg.box(_T(seg, (a + s1) * 0.5, wall_side * 1.0, -10.5), Vector3(W * 0.85, 15.0, s1 - a + 0.3), 1.2, p.slab.darkened(0.05), p.slab_b.darkened(0.25), mm, 10, 5)
+
+
+func _pine(mg: Kit.Merge, x: Transform3D, sz: float, vr: RandomNumberGenerator) -> void:
+	var mm := Kit.wm("matte")
+	var ph := vr.randf() * TAU
+	mg.box(x * Kit.xf(Vector3(0, 0.4 * sz, 0)), Vector3(0.3, 0.8, 0.3) * sz, 0.12 * sz, Color("a8643a"), Color("6a3a1e"), mm, 6, 3)
+	for i in 3:
+		var y := (0.6 + i * 0.75) * sz
+		var r := (1.1 - i * 0.28) * sz
+		mg.add(Kit.s_cone(10, 4, 0.8), x * Kit.xf(Vector3(0, y, 0), Vector3.ZERO, Vector3(r, 1.0 * sz, r)), Color("5fc070"), Color("2a7a5a"), mm, 0.02 * (i + 1) * sz, ph)
+		mg.add(Kit.s_cone(10, 3, 0.8), x * Kit.xf(Vector3(0, y + 0.55 * sz, 0), Vector3.ZERO, Vector3(r * 0.45, 0.45 * sz, r * 0.45)), Color("ffffff"), Color("e8f0ff"), mm, 0.02 * (i + 1) * sz, ph)
+
+
+func _dress_cave(seg: Dictionary, mg: Kit.Merge, s0: float, s1: float, vr: RandomNumberGenerator) -> void:
+	var p: Dictionary = P[2]
+	var mm := Kit.wm("matte")
+	var gm := Kit.wm("glow")
+	# pilastrini con la runa accesa ai bordi
+	var k := ceili(s0 / 5.0)
+	while k * 5.0 < s1:
+		var s := k * 5.0
+		if not _gaps_in(seg, s, 1.0):
+			for side in [-1.0, 1.0]:
+				mg.box(_T(seg, s, side * (W * 0.5 + 0.35), 0.5), Vector3(0.6, 1.2, 0.6), 0.18, p.wall.lightened(0.1), p.wall_b, mm, 8, 5)
+				mg.box(_T(seg, s, side * (W * 0.5 + 0.04), 0.65), Vector3(0.04, 0.32, 0.22), 0.02, Color("b8fff8"), Color("40e0d0"), gm, 6, 3)
+		k += 1
+	# parete a sinistra con le nicchie e le statue dei cavalieri
+	var lx := -(W * 0.5 + 8.5)
+	k = ceili(s0 / 9.0)
+	while k * 9.0 < s1:
+		var s := k * 9.0
+		mg.box(_T(seg, s + 4.5, lx - 1.5, 6.0), Vector3(4.0, 18.0, 9.2), 1.2, _tint(p.wall, k), p.wall_b, mm, 10, 5)
+		mg.box(_T(seg, s, lx + 1.0, 4.5), Vector3(1.4, 11.0, 1.4), 0.45, p.wall.lightened(0.08), p.wall_b, mm, 8, 5)
+		_statue(seg, mg, s + 4.5, -(W * 0.5 + 6.2), vr)
+		k += 1
+	# soffitto e stalattiti (qualcuna con la punta che brilla)
+	var cy := 13.0
+	mg.box(_T(seg, (s0 + s1) * 0.5, 6.0, cy + 1.0), Vector3(60.0, 2.0, s1 - s0 + 0.3), 1.0, p.wall_b, p.wall_b.darkened(0.3), Kit.wm("far"), 6, 3)
+	for i in int((s1 - s0) / 1.8):
+		var rs := vr.randf_range(s0, s1)
+		var rx := vr.randf_range(-16.0, 24.0)
+		var ln := vr.randf_range(2.0, 6.5) * (0.5 if absf(rx) < 4.5 else 1.0)
+		var rr := vr.randf_range(0.5, 1.3)
+		mg.add(Kit.s_cone(10, 5, 0.9), _T(seg, rs, rx, cy, Vector3(PI, vr.randf(), 0), Vector3(rr, ln, rr)), Color("b8a0e0"), Color("5a4a90"), mm)
+		if vr.randf() < 0.3:
+			mg.ball(_T(seg, rs, rx, cy - ln + 0.1, Vector3.ZERO, Vector3.ONE * rr * 0.18), Color("e0ffff"), Color("7ae0ff"), gm, 8, 4)
+	# cristalli accesi ai bordi e sugli scogli del lago, ninfee con i fiori di loto, rane
+	for i in int((s1 - s0) / 6.0):
+		var rs := vr.randf_range(s0, s1)
+		if _gaps_in(seg, rs, 1.0):
+			continue
+		var side := -1.0 if vr.randf() < 0.45 else 1.0
+		var x := side * vr.randf_range(4.2, 6.0)
+		var y := -0.3 if side < 0 else -1.45
+		if side > 0:
+			mg.box(_T(seg, rs, x, y - 0.2, Vector3(0, vr.randf() * 3.0, 0)), Vector3(1.6, 0.6, 1.4), 0.4, p.rock, p.rock_b, mm, 10, 5)
+		_crystals(mg, _T(seg, rs, x, y + 0.05), vr.randi() % CRY_PAL.size(), vr.randi_range(3, 5), vr.randf_range(0.6, 1.1), vr)
+	for i in int((s1 - s0) / 3.0 * life):
+		var rs := vr.randf_range(s0, s1)
+		var x := vr.randf_range(4.8, 20.0)
+		var sc := vr.randf_range(0.5, 1.0)
+		var ph := vr.randf() * TAU
+		var pad := _T(seg, rs, x, -1.38, Vector3(0, vr.randf() * TAU, 0))
+		mg.ball(pad * Kit.xf(Vector3.ZERO, Vector3.ZERO, Vector3(0.9, 0.08, 0.9) * sc), Color("9be65a"), Color("4aa82c"), mm, 14, 5, 0.015, ph)
+		if vr.randf() < 0.3:
+			for j in 6:
+				var a := TAU * j / 6.0
+				mg.ball(pad * Kit.xf(Vector3(cos(a) * 0.14, 0.14, sin(a) * 0.14) * sc, Vector3(sin(a) * 0.5, 0, -cos(a) * 0.5), Vector3(0.1, 0.16, 0.06) * sc), Color("ffd0ec"), Color("ff7ac0"), mm, 8, 4, 0.015, ph)
+			mg.ball(pad * Kit.xf(Vector3(0, 0.12, 0) * sc, Vector3.ZERO, Vector3.ONE * 0.06 * sc), Color("fff07a"), Color("ffc23a"), gm, 8, 4, 0.015, ph)
+		elif vr.randf() < 0.12:
+			_critter(seg, Props.frog(), pad * Kit.xf(Vector3(0, 0.04, 0)), 0.25, vr.randf_range(1.2, 2.2))
+
+
+func _statue(seg: Dictionary, mg: Kit.Merge, s: float, x: float, vr: RandomNumberGenerator) -> void:
+	# cavaliere di pietra giocattolo che guarda il sentiero (03-mondi), sul piedistallo
+	var st := Color("c4bcd8")
+	var sb := Color("7a7098")
+	var mm := Kit.wm("matte")
+	var f := _T(seg, s, x, -0.3, Vector3(0, -PI * 0.5, 0))
+	mg.box(f * Kit.xf(Vector3(0, 0.6, 0)), Vector3(2.0, 1.2, 1.8), 0.3, Color("8a74b0"), Color("4a3a70"), mm, 10, 5)
+	mg.box(f * Kit.xf(Vector3(0, 2.4, 0)), Vector3(1.4, 2.0, 1.1), 0.4, st, sb, mm, 10, 7)
+	mg.box(f * Kit.xf(Vector3(0, 4.0, 0)), Vector3(1.3, 1.2, 1.15), 0.4, st.lightened(0.05), sb, mm, 10, 7)
+	for k in 3:
+		mg.box(f * Kit.xf(Vector3(-0.3 + k * 0.3, 4.05, -0.58)), Vector3(0.12, 0.42, 0.06), 0.05, Color("4a3a6a"), Color("2a1e48"), mm, 6, 3)
+	mg.ball(f * Kit.xf(Vector3(0, 4.75, 0), Vector3.ZERO, Vector3(0.18, 0.3, 0.18)), Color("ff8ad8"), Color("c04aa0"), mm, 8, 5)
+	# spada alzata e scudo
+	mg.box(f * Kit.xf(Vector3(0.95, 3.2, -0.2), Vector3(0, 0, -0.15)), Vector3(0.18, 2.4, 0.08), 0.06, Color("e8e4f4"), Color("a8a0c8"), mm, 6, 5)
+	mg.box(f * Kit.xf(Vector3(0.9, 2.1, -0.2)), Vector3(0.6, 0.12, 0.14), 0.05, st, sb, mm, 6, 3)
+	mg.box(f * Kit.xf(Vector3(-0.85, 2.4, -0.4), Vector3(0, 0.3, 0)), Vector3(0.9, 1.1, 0.16), 0.2, st.lightened(0.08), sb, mm, 8, 5)
+	mg.box(f * Kit.xf(Vector3(-0.88, 2.45, -0.5), Vector3(0, 0.3, PI * 0.25)), Vector3(0.3, 0.3, 0.06), 0.05, Color("ffe08a"), Color("e0a83a"), Kit.wm("glow"), 6, 3)
+
+
+func _dress_bridge(seg: Dictionary, mg: Kit.Merge, s0: float, s1: float, vr: RandomNumberGenerator) -> void:
+	var p: Dictionary = P[3]
+	var pm := Kit.wm("plastic")
+	# pali ogni 4 m con le corde tra uno e l'altro (anche sopra i buchi: il ponte è rotto, non le corde)
+	var k := ceili(s0 / 4.0)
+	while k * 4.0 < s1 + 0.01:
+		var s := k * 4.0
+		var prev := s - 4.0
+		for side in [-1.0, 1.0]:
+			var x: float = side * (W * 0.5 + 0.15)
+			if not _gaps_in(seg, s, 0.3):
+				mg.box(_T(seg, s, x, 0.45), Vector3(0.3, 1.5, 0.3), 0.12, p.wall, p.wall_b, pm, 8, 5)
+				mg.ball(_T(seg, s, x, 1.25, Vector3.ZERO, Vector3(0.2, 0.14, 0.2)), p.wall.lightened(0.1), p.wall_b, pm, 8, 4)
+				mg.add(Kit.s_torus(0.3, 12, 5), _T(seg, s, x, 1.08, Vector3.ZERO, Vector3(0.2, 0.25, 0.2)), Color("f0c070"), Color("c08a3a"), pm)
+			if prev >= PAD - 0.01 or seg.first:
+				_rope(mg, pos(seg, prev, x, 1.08), pos(seg, s, x, 1.08), 0.18)
+				_rope(mg, pos(seg, prev, x, 0.5), pos(seg, s, x, 0.5), 0.1)
+		k += 1
+	# ogni tanto un fiore o un ciuffo di muschio sulle assi ai bordi, uccellini posati sulle corde
+	for i in int((s1 - s0) / 7.0):
+		var rs := vr.randf_range(s0, s1)
+		if _gaps_in(seg, rs, 1.0):
+			continue
+		var side := -1.0 if vr.randf() < 0.5 else 1.0
+		mg.ball(_T(seg, rs, side * (W * 0.5 - 0.3), 0.02, Vector3.ZERO, Vector3(0.4, 0.12, 0.35)), p.moss, p.moss_b, Kit.wm("matte"), 10, 5)
+		if vr.randf() < 0.5:
+			_flower(mg, _T(seg, rs, side * (W * 0.5 - 0.3), 0.05), vr)
+		elif vr.randf() < 0.35 * life:
+			_critter(seg, Props.bird_body(), _T(seg, rs, side * (W * 0.5 + 0.15), 1.25, Vector3(0, side * PI * 0.5, 0), Vector3.ONE * 0.9), 0.1, vr.randf_range(1.5, 2.5))
+
+
+func _gaps_in(seg: Dictionary, s: float, margin := 1.0) -> bool:
+	for o in seg.obs:
+		if (o.type == "gap" or o.type == "narrow") and s > o.s0 - margin and s < o.s1 + margin:
+			return true
+	return false
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Paesaggio lontano
+
+## Isola sospesa che galleggia (nodo con la mesh in comune): prato, zolla di roccia, albero o rovina.
+func _island(seg: Dictionary, x: Transform3D, sz: float, v: int, vr: RandomNumberGenerator) -> void:
+	var p: Dictionary = P[0]
+	var _pfmg: ArrayMesh = Kit.cached("island%d" % v)
+	if _pfmg == null:
+		var mg := Kit.Merge.new()
+		var r := RandomNumberGenerator.new()
+		r.seed = 300 + v
+		var mm: Material = null
+		mg.box(Kit.xf(Vector3.ZERO), Vector3(2.4, 0.7, 2.2), 0.3, p.moss, p.moss_b, mm, 10, 5)
+		mg.ball(Kit.xf(Vector3(0, -0.95, 0), Vector3.ZERO, Vector3(0.95, 1.25, 0.85)), p.rock, p.rock_b, mm, 12, 7)
+		mg.ball(Kit.xf(Vector3(0.5, -1.6, 0.2), Vector3.ZERO, Vector3(0.35, 0.6, 0.35)), p.rock, p.rock_b, mm, 8, 5)
+		if v % 2 == 0:
+			_tree(mg, Kit.xf(Vector3(0, 0.3, 0)), 0.8, r)
+		else:
+			for i in 3:
+				mg.box(Kit.xf(Vector3(0.3, 0.6 + i * 0.55, 0), Vector3(0, r.randf() * 0.2, 0)), Vector3(0.9, 0.5, 0.9), 0.15, _tint(p.wall, i), p.wall_b, mm, 8, 5)
+			mg.box(Kit.xf(Vector3(0.3, 1.75, 0.46)), Vector3(0.36, 0.36, 0.06), 0.08, Color("ffcf7a"), Color("ff9a4a"), mm, 6, 3)
+		if v >= 2:
+			# cascatella che cade dal bordo
+			mg.box(Kit.xf(Vector3(-1.1, -1.4, 0.3)), Vector3(0.3, 2.6, 0.12), 0.06, Color("e8faff"), Color("7ad8ff"), mm, 6, 5)
+			mg.ball(Kit.xf(Vector3(-1.1, -0.05, 0.3), Vector3.ZERO, Vector3(0.3, 0.12, 0.2)), Color("ffffff"), Color("c8f0ff"), mm, 8, 4)
+		_pfmg = Kit.store("island%d" % v, mg)
+	var mesh := _pfmg
+	var n := _node(seg, mesh, x * Kit.xf(Vector3.ZERO, Vector3.ZERO, Vector3.ONE * sz), Kit.m({"rough": 0.65, "rim": 0.17, "uv_sway": true}), false)
+	_wob(seg, n, "bob", vr.randf_range(0.25, 0.6) * sqrt(sz), vr.randf_range(0.4, 0.8))
+
+
+func _cloud(seg: Dictionary, p: Vector3, sz: float, vr: RandomNumberGenerator) -> void:
+	var n := _node(seg, Props.cloud(vr.randi() % 4), Transform3D(Basis.from_euler(Vector3(0, vr.randf() * TAU, 0)) * Basis.from_scale(Vector3.ONE * sz), p), Props.cloud_mat(), false)
+	_wob(seg, n, "drift", vr.randf_range(0.6, 1.5), vr.randf_range(0.08, 0.15))
+
+
+## Cascata: falesia a blocchi tondi, acqua che scorre (shader), schiuma che si gonfia, spruzzi.
+func _waterfall(seg: Dictionary, mg: Kit.Merge, s: float, x: float, top: float, h: float, w: float, p: Dictionary) -> void:
 	var face: Vector3 = -seg.r * signf(x)
 	var base: Vector3 = seg.o + seg.d * s + seg.r * x
 	base.y = seg.o.y + top
-	var cl := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(w * 2.6, h, 10.0)
-	cl.mesh = bm
-	cl.material_override = Mats.world("res://assets/tex/cliff.png", Vector2(w * 2.6 / 6.0, h / 6.0))
-	seg.node.add_child(cl)
-	cl.transform = Transform3D(Basis.looking_at(-face), base + Vector3(0, -h * 0.5, 0) - face * 5.0)
-	var cap := MeshInstance3D.new()
-	var bm2 := BoxMesh.new()
-	bm2.size = Vector3(w * 2.8, 1.2, 10.6)
-	cap.mesh = bm2
-	cap.material_override = Mats.world("res://assets/tex/leaves.png", Vector2(3, 2))
-	seg.node.add_child(cap)
-	cap.transform = Transform3D(Basis.looking_at(-face), base + Vector3(0, 0.4, 0) - face * 5.0)
+	var B := Basis.looking_at(-face)
+	var mm := Kit.wm("far")
+	var yb := 0.0
+	var ib := 0
+	while yb < h + 2.0:
+		var bh := 3.2 + _hf(ib, s) * 1.6
+		var bw := w * 3.0 + _hf(s, ib) * 1.6
+		mg.box(Transform3D(B, base + Vector3(0, -yb - bh * 0.5 + 0.3, 0) - face * 3.0 + B.x * (_hf(ib, x) - 0.5) * 0.8), Vector3(bw, bh, 5.6), 1.2, _tint(p.rock, ib), p.rock_b, mm, 10, 7)
+		yb += bh - 0.2
+		ib += 1
+	mg.box(Transform3D(B, base + Vector3(0, 0.45, 0) - face * 3.0), Vector3(w * 3.4, 1.0, 6.0), 0.48, p.moss, p.moss_b, mm, 10, 5)
+	for k in [-1, 1]:
+		mg.ball(Transform3D(B * Basis.from_scale(Vector3(0.9, 0.45, 0.7)), base + Vector3(0, 0.9, 0) - face * 0.6 + B.x * k * w * 1.1), p.moss, p.moss_b, mm, 10, 5)
 	var wf := MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(w, h)
-	wf.mesh = q
-	wf.material_override = Mats.waterfall()
+	wf.mesh = Kit.rbox(Vector3(w, h, 0.4), 0.2, Color.WHITE, Color.WHITE, 8, 5)
+	wf.material_override = Fx.waterfall_mat()
+	wf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wf.transform = Transform3D(B, base + Vector3(0, -h * 0.5 + 0.2, 0) + face * 0.05)
 	seg.node.add_child(wf)
-	wf.transform = Transform3D(Basis.looking_at(-face), base + Vector3(0, -h * 0.5, 0) + face * 0.15)
+	# schiuma in fondo: palle bianche che si gonfiano
+	for i in 5:
+		var fp := base + Vector3(0, -h + 0.4, 0) + face * 0.6 + B.x * (i - 2) * w * 0.3
+		var foam := _node(seg, Kit.ball(1.0, Color.WHITE, Color("d8f4ff"), Vector3.ONE, 12, 7), Transform3D(Basis.from_scale(Vector3.ONE * (0.9 + (i % 2) * 0.4)), fp), Props.cloud_mat(), false)
+		_wob(seg, foam, "squash", 0.08, 3.0 + i * 0.7)
+	if life > 0.6:
+		var sp := Fx.splash()
+		sp.position = base + Vector3(0, -h + 0.5, 0) + face * 0.5
+		seg.node.add_child(sp)
+		sp.emitting = true
 
 
-func _build_cards(seg: Dictionary) -> void:
-	var b: int = seg.biome
+func _ruin(seg: Dictionary, mg: Kit.Merge, x: Transform3D, vr: RandomNumberGenerator) -> void:
+	var p: Dictionary = P[0]
+	var mm := Kit.wm("far")
+	mg.box(x * Kit.xf(Vector3(0, -0.6, 0)), Vector3(5.0, 1.2, 4.0), 0.3, p.moss, p.moss_b, mm, 10, 5)
+	mg.ball(x * Kit.xf(Vector3(0, -2.3, 0), Vector3.ZERO, Vector3(2.5, 2.5, 2.1)), p.rock, p.rock_b, mm, 12, 7)
+	var h := vr.randf_range(3.0, 5.0)
+	for k in [-1, 1]:
+		var yy := 0.0
+		var i := 0
+		while yy < h:
+			var bh := vr.randf_range(0.6, 0.9)
+			mg.box(x * Kit.xf(Vector3(k * 1.4 + vr.randf_range(-0.05, 0.05), yy + bh * 0.5, 0)), Vector3(1.0, bh - 0.05, 1.0), 0.14, _tint(p.wall, i), p.wall_b, mm, 8, 5)
+			yy += bh
+			i += 1
+	mg.box(x * Kit.xf(Vector3(0, h + 0.3, 0)), Vector3(3.9, 0.7, 1.1), 0.2, p.wall, p.wall_b, mm, 10, 5)
+	mg.ball(x * Kit.xf(Vector3(-0.6, h + 0.68, 0), Vector3.ZERO, Vector3(1.0, 0.25, 0.6)), p.moss, p.moss_b, mm, 10, 5)
+	mg.box(x * Kit.xf(Vector3(1.4, h - 0.6, 0.52)), Vector3(0.5, 0.5, 0.1), 0.1, Color("ffcf7a"), Color("ff9a4a"), Kit.wm("glow"), 6, 3)
+
+
+func _far_valley(seg: Dictionary, mg: Kit.Merge, mf: Kit.Merge, vr: RandomNumberGenerator) -> void:
 	var L: float = seg.len
-	var n := int(L / 10.0)
-	match b:
-		0:
-			for k in n:
-				var s := rng.randf_range(30.0 if seg.first else 20.0, L - 20.0)
-				var side := -1.0 if rng.randf() < 0.5 else 1.0
-				if s < 45.0 and side == seg.avoid:
-					side = -side
-				# verso la fine, sul lato della curva, l'albero finirebbe davanti al nuovo tratto
-				if s > L - 22.0 and side == float(seg.turn):
-					side = -side
-				# alberi vicini sotto la strada rialzata, chiome all'altezza del sentiero
-				_card(seg, "tree", s, side * rng.randf_range(7.0, 16.0), rng.randf_range(-13.0, -7.0), rng.randf_range(15.0, 20.0), 0.0, 0.25)
-			_edge_foliage(seg, 0.85, ["ferns", "flowers", "bush", "flowers"], 3.5)
-			for k in int(L / 30.0):
-				var side := -1.0 if rng.randf() < 0.5 else 1.0
-				_glow(seg, rng.randf_range(0, L), side * rng.randf_range(4.0, 9.0), -1.0, Vector2(2.2, 14.0), Color(1.0, 0.95, 0.75), 0.35, 3)
-			for k in 2:
-				var side := -1.0 if rng.randf() < 0.5 else 1.0
-				_card(seg, "ruin", rng.randf_range(0, L), side * rng.randf_range(55.0, 110.0), rng.randf_range(-30.0, -15.0), rng.randf_range(45.0, 70.0))
-			if rng.randf() < 0.8:
-				var side := -1.0 if rng.randf() < 0.5 else 1.0
-				_card(seg, "island", rng.randf_range(0, L), side * rng.randf_range(40.0, 90.0), rng.randf_range(25.0, 45.0), rng.randf_range(12.0, 20.0), 1.5)
-			if rng.randf() < 0.7:
-				var side2: float = -seg.avoid if seg.avoid != 0.0 else (-1.0 if rng.randf() < 0.5 else 1.0)
-				_waterfall(seg, rng.randf_range(10, L - 10), side2 * rng.randf_range(26.0, 40.0), rng.randf_range(-2.0, 6.0), 40.0, 5.0)
-		1:
-			var wall_side = -1.0 if seg.h != 2 else 1.0
-			_edge_foliage(seg, 0.0, ["ferns", "flowers"], 4.5)
-			for k in int(L / 18.0):
-				var s := rng.randf_range(0, L)
-				_card(seg, "pine", s, wall_side * rng.randf_range(10.0, 14.0), rng.randf_range(18.0, 24.0), rng.randf_range(5.0, 7.0), 0.0, 0.2)
-			for k in 3:
-				_card(seg, "spire", rng.randf_range(0, L), -wall_side * rng.randf_range(35.0, 120.0), rng.randf_range(-40.0, -25.0), rng.randf_range(45.0, 75.0))
-			if rng.randf() < 0.5:
-				_card(seg, "pine", rng.randf_range(0, L), -wall_side * rng.randf_range(16.0, 26.0), rng.randf_range(-8.0, -4.0), 6.0, 0.0, 0.2)
-			if rng.randf() < 0.6:
-				_card(seg, "island", rng.randf_range(0, L), -wall_side * rng.randf_range(50.0, 100.0), rng.randf_range(10.0, 30.0), 18.0, 1.2)
-		2:
-			var s := PAD + 4.0
-			while s < L - PAD:
-				_card(seg, "statue", s, -(W * 0.5 + 6.4), -0.2, 9.0, 0.0, 0.0, 0.8)
-				s += 9.0
-			for k in int(L / 9.0):
-				var s2 := rng.randf_range(0, L)
-				var side := -1.0 if rng.randf() < 0.6 else 1.0
-				if rng.randf() < 0.5:
-					_card(seg, "crystals", s2, side * rng.randf_range(4.2, 7.0), -0.3 if side < 0 else -1.6, rng.randf_range(1.6, 3.2), 0.0, 0.0, 0.7, 0.6)
-				else:
-					_card(seg, "mushrooms", s2, side * rng.randf_range(4.0, 6.5), -0.2 if side < 0 else -1.5, rng.randf_range(1.2, 2.4), 0.0, 0.0, 0.7, 0.5)
-			_edge_foliage(seg, 0.0, ["mushrooms", "ferns", "crystals", "flowers"], 3.0)
-			var cols := [Color("ff9ad0"), Color("8ec8ff"), Color("b49aff"), Color("96f0dc")]
-			var mbc := MB.new()
-			for k in int(L / 7.0):
-				var s3 := rng.randf_range(PAD, L - PAD)
-				var side3 := -1.0 if rng.randf() < 0.55 else 1.0
-				var x3 := side3 * rng.randf_range(4.6, 6.5)
-				var ci := rng.randi() % 4
-				var base3: Vector3 = seg.o + seg.d * s3 + seg.r * x3
-				base3.y = ground_y(seg, s3) + (0.0 if side3 < 0 else -1.3)
-				for j in rng.randi_range(3, 6):
-					var a3 := rng.randf() * TAU
-					var hh := rng.randf_range(0.6, 2.0)
-					mbc.cone(M.cry[(ci + (1 if j % 3 == 2 else 0)) % 4], base3 + Vector3(cos(a3), 0, sin(a3)) * 0.25, base3 + Vector3(cos(a3) * 0.6, hh, sin(a3) * 0.6), rng.randf_range(0.15, 0.32), 5)
-				_glow(seg, s3, x3, (0.05 if side3 < 0 else -1.25), Vector2(4.0, 4.0), cols[ci], 0.45, 0, true)
-				_glow(seg, s3, x3, (1.0 if side3 < 0 else -0.3), Vector2(2.0, 2.4), cols[ci], 0.35, 0)
-			var mci := MeshInstance3D.new()
-			mci.mesh = mbc.commit()
-			seg.node.add_child(mci)
-			# lago: ninfee, cristalli sugli scogli con il loro riflesso, pozze di luce calda
-			for k in int(L / 6.0):
-				_card(seg, "lilypads", rng.randf_range(0, L), rng.randf_range(4.5, 22.0), -1.35, rng.randf_range(0.5, 1.0))
-			for k in int(L / 14.0):
-				var s4 := rng.randf_range(0, L)
-				var x4 := rng.randf_range(10.0, 30.0)
-				var h4 := rng.randf_range(2.5, 5.0)
-				_card(seg, "crystals", s4, x4, -1.4, h4, 0.0, 0.0, 0.9, 0.6)
-				var refl := Mats.card_node("res://assets/cards/crystals.png", h4, 0.0, 0.0, 1.0, 0.2)
-				refl.scale = Vector3(1, -0.7, 1)
-				(refl.material_override as ShaderMaterial).set_shader_parameter("tint", Color(0.55, 0.85, 0.9))
-				seg.node.add_child(refl)
-				refl.position = pos(seg, s4, x4, -1.45)
-			for k in int(L / 25.0):
-				_glow(seg, rng.randf_range(0, L), rng.randf_range(-3.0, 3.0), 0.03, Vector2(5.0, 5.0), Color(1.0, 0.86, 0.6), 0.3, 0, true)
-			for k in int(L / 20.0):
-				_glow(seg, rng.randf_range(0, L), rng.randf_range(-6.0, 12.0), -1.0, Vector2(3.0, 16.0), Color(0.75, 1.0, 0.95), 0.3, 3)
-		3:
-			for k in 3:
-				var side := -1.0 if rng.randf() < 0.5 else 1.0
-				_card(seg, "bigisland", rng.randf_range(0, L), side * rng.randf_range(45.0, 120.0), rng.randf_range(-25.0, 25.0), rng.randf_range(35.0, 60.0), 2.0)
-			for k in 4:
-				var side := -1.0 if rng.randf() < 0.5 else 1.0
-				_card(seg, "island", rng.randf_range(0, L), side * rng.randf_range(18.0, 70.0), rng.randf_range(-18.0, 15.0), rng.randf_range(8.0, 16.0), 1.5)
-			for k in 4:
-				var side := -1.0 if rng.randf() < 0.5 else 1.0
-				_card(seg, "island", rng.randf_range(0, L), side * rng.randf_range(10.0, 26.0), rng.randf_range(-14.0, -4.0), rng.randf_range(5.0, 9.0), 1.0)
-			# l'isola della piazzola: alberelli, felci e fiori sopra
-	if seg.has("flags"):
-		for fp in seg.flags:
-			var f := MeshInstance3D.new()
-			var pm := PlaneMesh.new()
-			pm.size = Vector2(0.6, 2.4)
-			pm.subdivide_depth = 6
-			pm.orientation = PlaneMesh.FACE_Z
-			pm.center_offset = Vector3(0, -1.2, 0)
-			f.mesh = pm
-			var m := ShaderMaterial.new()
-			m.shader = Mats.CLOTH
-			m.set_shader_parameter("tex", Mats.flat_tex(Color("f4ead2") if rng.randf() < 0.6 else Color("bacb81")))
-			m.set_shader_parameter("flutter", 1.4)
-			m.set_shader_parameter("freq", 4.0)
-			m.set_shader_parameter("back_dir", Vector3(0, 0, 2.5))
-			f.material_override = m
-			seg.node.add_child(f)
-			# il nastro pende dal palo e il vento lo spinge verso il vuoto
-			f.transform = Transform3D(Basis.looking_at(seg.r * (1.0 if seg.h == 2 else -1.0)) * Basis(Vector3.UP, PI), fp)
+	for k in 2:
+		if vr.randf() < 0.7:
+			var s := vr.randf_range(0, L)
+			var side := _side_for(seg, s, vr)
+			_ruin(seg, mf, _T(seg, s, side * vr.randf_range(12.0, 22.0), vr.randf_range(-3.0, 0.5), Vector3(0, vr.randf_range(-0.4, 0.4), 0)), vr)
+	for k in 3:
+		var s := vr.randf_range(0, L)
+		var side := -1.0 if vr.randf() < 0.5 else 1.0
+		_island(seg, _T(seg, s, side * vr.randf_range(18.0, 55.0), vr.randf_range(-2.0, 12.0), Vector3(0, vr.randf() * TAU, 0)), vr.randf_range(1.6, 3.6), vr.randi() % 4, vr)
+	for k in 3:
+		var s := vr.randf_range(0, L)
+		var side := -1.0 if vr.randf() < 0.5 else 1.0
+		_cloud(seg, pos(seg, s, side * vr.randf_range(10.0, 45.0), vr.randf_range(-8.0, -4.0)), vr.randf_range(2.0, 4.0), vr)
+	if vr.randf() < 0.5:
+		var s := vr.randf_range(0, L)
+		var side := -1.0 if vr.randf() < 0.5 else 1.0
+		_cloud(seg, pos(seg, s, side * vr.randf_range(20.0, 50.0), vr.randf_range(10.0, 18.0)), vr.randf_range(2.5, 4.5), vr)
+	if vr.randf() < 0.7:
+		var side2: float = -seg.avoid if seg.avoid != 0.0 else (-1.0 if vr.randf() < 0.5 else 1.0)
+		_waterfall(seg, mf, vr.randf_range(12, L - 12), side2 * vr.randf_range(20.0, 28.0), vr.randf_range(2.0, 6.0), 18.0, 2.6, P[0])
+
+
+func _far_mountain(seg: Dictionary, mg: Kit.Merge, mf: Kit.Merge, vr: RandomNumberGenerator) -> void:
+	var L: float = seg.len
+	var wall_side := -1.0 if seg.h != 2 else 1.0
+	var mm := Kit.wm("far")
+	# montagne innevate lontane, sopra il mare di nubi
+	for k in 2:
+		var s := vr.randf_range(0, L)
+		var x := -wall_side * vr.randf_range(60.0, 140.0)
+		var hh := vr.randf_range(30.0, 55.0)
+		var r := hh * vr.randf_range(0.55, 0.75)
+		var base := pos(seg, s, x, -22.0)
+		mf.add(Kit.s_cone(14, 6, 0.75), Transform3D(Basis.from_scale(Vector3(r, hh, r)), base), Color("c8b8e8"), Color("8070b0"), mm)
+		mf.add(Kit.s_cone(14, 4, 0.75), Transform3D(Basis.from_scale(Vector3(r * 0.42, hh * 0.42, r * 0.42)), base + Vector3(0, hh * 0.585, 0)), Color("ffffff"), Color("e8eeff"), mm)
+	for k in 2:
+		var s := vr.randf_range(0, L)
+		_island(seg, _T(seg, s, -wall_side * vr.randf_range(20.0, 60.0), vr.randf_range(-4.0, 10.0), Vector3(0, vr.randf() * TAU, 0)), vr.randf_range(1.5, 3.0), vr.randi() % 4, vr)
+	for k in 3:
+		var s := vr.randf_range(0, L)
+		_cloud(seg, pos(seg, s, -wall_side * vr.randf_range(9.0, 40.0), vr.randf_range(-7.0, -3.0)), vr.randf_range(2.5, 4.5), vr)
+
+
+func _far_cave(seg: Dictionary, mg: Kit.Merge, mf: Kit.Merge, vr: RandomNumberGenerator) -> void:
+	var L: float = seg.len
+	var p: Dictionary = P[2]
+	var mm := Kit.wm("far")
+	# arcate dell'antico ponte sul lago, lontano a destra
+	var sa := 0.0
+	while sa < L:
+		var pa := pos(seg, sa, 42.0, -6.0)
+		mf.box(Transform3D(_B(seg), pa + Vector3(0, 6.0, 0)), Vector3(3.0, 12.0, 2.5), 0.6, p.wall.lightened(0.1), p.wall_b, mm, 8, 5)
+		mf.box(Transform3D(_B(seg), pos(seg, sa + 6.0, 42.0, -6.0) + Vector3(0, 12.5, 0)), Vector3(3.0, 2.0, 12.0), 0.6, p.wall.lightened(0.1), p.wall_b, mm, 8, 5)
+		mf.box(Transform3D(_B(seg), pos(seg, sa + 6.0, 42.0, -6.0) + Vector3(0, 10.8, 0)), Vector3(2.2, 1.2, 1.2), 0.3, Color("fff0a0"), Color("ffb030"), Kit.wm("glow"), 6, 3)
+		sa += 12.0
+	# guglie di cristallo nel lago
+	for k in int(L / 18.0):
+		var s := vr.randf_range(0, L)
+		var x := vr.randf_range(10.0, 28.0)
+		mf.box(_T(seg, s, x, -1.8), Vector3(3.0, 1.0, 2.6), 0.5, p.rock, p.rock_b, mm, 10, 5)
+		_crystals(mf, _T(seg, s, x, -1.4), vr.randi() % CRY_PAL.size(), 5, vr.randf_range(1.4, 2.6), vr)
+
+
+func _far_bridge(seg: Dictionary, mg: Kit.Merge, mf: Kit.Merge, vr: RandomNumberGenerator) -> void:
+	var L: float = seg.len
+	for k in 4:
+		var s := vr.randf_range(0, L)
+		var side := _side_for(seg, s, vr)
+		_island(seg, _T(seg, s, side * vr.randf_range(12.0, 30.0), vr.randf_range(-8.0, 2.0), Vector3(0, vr.randf() * TAU, 0)), vr.randf_range(1.2, 2.4), vr.randi() % 4, vr)
+	for k in 3:
+		var s := vr.randf_range(0, L)
+		var side := -1.0 if vr.randf() < 0.5 else 1.0
+		_island(seg, _T(seg, s, side * vr.randf_range(35.0, 90.0), vr.randf_range(-15.0, 15.0), Vector3(0, vr.randf() * TAU, 0)), vr.randf_range(3.0, 6.0), vr.randi() % 4, vr)
+	for k in 4:
+		var s := vr.randf_range(0, L)
+		var side := -1.0 if vr.randf() < 0.5 else 1.0
+		_cloud(seg, pos(seg, s, side * vr.randf_range(8.0, 50.0), vr.randf_range(-12.0, -5.0)), vr.randf_range(2.5, 5.0), vr)
+	# medaglioni runici d'oro appesi ai pali, come nel concept
+	if vr.randf() < 0.6:
+		var s := vr.randf_range(PAD + 8.0, L - PAD - 8.0)
+		var side := _side_for(seg, s, vr)
+		var x := side * (W * 0.5 + 2.4)
+		mg.box(_T(seg, s, x, 1.6), Vector3(0.3, 4.6, 0.3), 0.12, P[3].wall, P[3].wall_b, Kit.wm("plastic"), 8, 5)
+		var holder := Node3D.new()
+		holder.transform = _T(seg, s, x, 3.2, Vector3(PI * 0.5, 0, 0))
+		seg.node.add_child(holder)
+		var med := MeshInstance3D.new()
+		var _pfm2: ArrayMesh = Kit.cached("medal")
+		if _pfm2 == null:
+			var m2 := Kit.Merge.new()
+			m2.ball(Kit.xf(Vector3.ZERO, Vector3.ZERO, Vector3(0.75, 0.12, 0.75)), Color("ffe680"), Color("f0b030"), null, 20, 8)
+			m2.add(Kit.s_torus(0.14, 24, 6), Kit.xf(Vector3.ZERO, Vector3.ZERO, Vector3.ONE * 0.72), Color("fff0a0"), Color("e8a020"), null)
+			for k2 in 4:
+				var a := TAU * k2 / 4.0
+				m2.ball(Kit.xf(Vector3(cos(a), 0.1, sin(a)) * 0.24, Vector3.ZERO, Vector3(0.14, 0.05, 0.14)), Color("fff8d0"), Color("ffd060"), null, 8, 4)
+			_pfm2 = Kit.store("medal", m2)
+		med.mesh = _pfm2
+		med.material_override = Kit.m({"rough": 0.25, "rim": 0.35, "glow": 0.35})
+		holder.add_child(med)
+		_wob(seg, med, "spin", 0.0, 0.8)

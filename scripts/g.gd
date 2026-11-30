@@ -42,36 +42,30 @@ const UPGRADE_COST := [150, 400, 900, 1800, 3500]
 const HEADSTART_COST := 300
 
 # --- Skin ---------------------------------------------------------------------------------------------------
-# cloak/trim/tunic/legs/boots/wood/crystal/trail/flower, crown = tipo di accessorio in testa
+# Cubetti di vinile: top/bot = sfumatura del corpo, foot = piedini, gem = cristallo in testa (c'è in tutte),
+# trail = scia, acc = accessorio (foglia, cappello, ghiaccio, germoglio, volpe, cavaliere)
 const SKINS := [
-	{"id": "apprendista", "name": "Apprendista", "cost": 0, "desc": "Il mantello verde acqua di chi parte per la prima volta.",
-		"cloak": Color("5d8b85"), "trim": Color("bacb81"), "tunic": Color("7a9e8f"), "legs": Color("4f6a64"),
-		"boots": Color("7b5a40"), "wood": Color("8a6646"), "crystal": Color("8ec8ff"), "trail": Color("aee0ff"),
-		"flower": Color("7890eb"), "crown": "fiori", "hair": Color("7a5440"), "scarf": Color("f59ab8")},
+	{"id": "apprendista", "name": "Apprendista", "cost": 0, "desc": "Il cristallo in testa di chi parte per la prima volta.",
+		"top": Color("ffd23f"), "bot": Color("ff9a2e"), "foot": Color("f08020"), "gem": Color("c9b5ff"),
+		"trail": Color("aee0ff"), "acc": ""},
 	{"id": "ramingo", "name": "Ramingo d'autunno", "cost": 600, "desc": "Foglie rosse e ambra, passo leggero.",
-		"cloak": Color("b0623a"), "trim": Color("f0c878"), "tunic": Color("7a5a3c"), "legs": Color("5a4a38"),
-		"boots": Color("6a4430"), "wood": Color("6e4a30"), "crystal": Color("ffc86e"), "trail": Color("ffd890"),
-		"flower": Color("e6783c"), "crown": "foglie", "hair": Color("6a3a28")},
+		"top": Color("f4a860"), "bot": Color("c4622e"), "foot": Color("a84e22"), "gem": Color("ffc86e"),
+		"trail": Color("ffd890"), "acc": "foglia"},
 	{"id": "stelle", "name": "Mago delle stelle", "cost": 1200, "desc": "Cucito con la notte, ricamato di costellazioni.",
-		"cloak": Color("343a68"), "trim": Color("faf0c8"), "tunic": Color("5c60a0"), "legs": Color("2a2c40"),
-		"boots": Color("46405a"), "wood": Color("5a5070"), "crystal": Color("e6f0ff"), "trail": Color("c8c0ff"),
-		"flower": Color("faf2d7"), "crown": "stelle", "hair": Color("2a2c3c")},
+		"top": Color("a294ff"), "bot": Color("5f4fd0"), "foot": Color("4a3cb0"), "gem": Color("e6f0ff"),
+		"trail": Color("c8c0ff"), "acc": "cappello"},
 	{"id": "brina", "name": "Custode della brina", "cost": 2000, "desc": "Ghiaccio che non si scioglie mai.",
-		"cloak": Color("c4e2f0"), "trim": Color("ffffff"), "tunic": Color("97ced3"), "legs": Color("6e8ca0"),
-		"boots": Color("8a9cb0"), "wood": Color("b8c8d8"), "crystal": Color("aaf0ff"), "trail": Color("e6faff"),
-		"flower": Color("dff4ff"), "crown": "ghiaccio", "hair": Color("e0eef4")},
+		"top": Color("b4dcff"), "bot": Color("5e96ee"), "foot": Color("4a7ad8"), "gem": Color("aaf0ff"),
+		"trail": Color("e6faff"), "acc": "ghiaccio"},
 	{"id": "druido", "name": "Druido del rovo", "cost": 3000, "desc": "Corona di fiori rossi, il bosco lo segue.",
-		"cloak": Color("5a6e3c"), "trim": Color("dc6464"), "tunic": Color("839c71"), "legs": Color("3c4a30"),
-		"boots": Color("5a4030"), "wood": Color("5a3e28"), "crystal": Color("96f0dc"), "trail": Color("ff9a9a"),
-		"flower": Color("dc5a5a"), "crown": "fiori", "hair": Color("4a3020")},
+		"top": Color("b8e24e"), "bot": Color("5fa83a"), "foot": Color("4a8a2c"), "gem": Color("96f0dc"),
+		"trail": Color("ff9a9a"), "acc": "germoglio"},
 	{"id": "volpe", "name": "Cappuccio di volpe", "cost": 4500, "desc": "Orecchie a punta e coda di fiamma.",
-		"cloak": Color("e6783c"), "trim": Color("fff4e0"), "tunic": Color("d68c50"), "legs": Color("5a4038"),
-		"boots": Color("3c3028"), "wood": Color("7a5034"), "crystal": Color("fff0a0"), "trail": Color("ffb070"),
-		"flower": Color("fff4e0"), "crown": "volpe", "hair": Color("8a4a28")},
+		"top": Color("ffa24a"), "bot": Color("ec6a28"), "foot": Color("c85020"), "gem": Color("fff0a0"),
+		"trail": Color("ffb070"), "acc": "volpe"},
 	{"id": "oro", "name": "Cavaliere d'oro", "cost": 7000, "desc": "L'armatura del mago che ha visto tutte le rovine.",
-		"cloak": Color("f4f0e6"), "trim": Color("c8a046"), "tunic": Color("faDC82"), "legs": Color("a08850"),
-		"boots": Color("c8a046"), "wood": Color("c8a046"), "crystal": Color("fadc82"), "trail": Color("ffe8a0"),
-		"flower": Color("faDC82"), "crown": "corona", "hair": Color("6a5030")},
+		"top": Color("fff6e2"), "bot": Color("e8cfa0"), "foot": Color("c8a046"), "gem": Color("fadc82"),
+		"trail": Color("ffe8a0"), "acc": "cavaliere"},
 ]
 
 
