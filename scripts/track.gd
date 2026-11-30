@@ -616,15 +616,12 @@ func _build_obstacles(seg: Dictionary, mb: MB) -> void:
 						mb.obox(M.moss, p + Vector3(0, 0.78, 0), seg.d, seg.r, Vector3(W, 0.06, 0.74), Color.WHITE, 1)
 					1:
 						mb.cyl(M.bark, p + seg.r * -3.4 + Vector3(0, 0.4, 0), p + seg.r * 3.4 + Vector3(0, 0.45, 0), 0.38, 8)
-						_card(seg, "ferns", sm, 2.4, 0.3, 1.2)
 					2:
 						mb.cyl(M.wall_dark, p + seg.r * -3.4 + Vector3(0, 0.38, 0), p + seg.r * 3.4 + Vector3(0, 0.38, 0), 0.38, 8)
 					3:
 						# tronco muschioso caduto di traverso sul ponte
 						mb.cyl(M.bark, p + seg.r * -3.5 + Vector3(0, 0.36, 0), p + seg.r * 3.5 + Vector3(0, 0.4, 0), 0.36, 10)
 						mb.obox(M.moss, p + Vector3(0, 0.72, 0), seg.d, seg.r, Vector3(4.0, 0.08, 0.4), Color.WHITE, 1)
-						_card(seg, "flowers", sm, -1.4, 0.6, 0.8)
-						_card(seg, "ferns", sm, 2.2, 0.5, 0.9)
 			"arch":
 				var p := pos(seg, sm, 0.0)
 				match b:
@@ -634,8 +631,6 @@ func _build_obstacles(seg: Dictionary, mb: MB) -> void:
 						mb.obox(M.wall, p + Vector3(0, 2.6, 0), seg.d, seg.r, Vector3(7.6, 0.9, 0.9))
 						_vines(seg, mb, p, -2.9, 2.9, 2.15, 1.2, 14)
 						mb.obox(M.moss, p + Vector3(0, 3.1, 0), seg.d, seg.r, Vector3(7.8, 0.25, 1.0))
-						_card(seg, "flowers", sm, -3.0, 3.1, 1.0)
-						_card(seg, "flowers", sm, 2.6, 3.1, 0.9)
 					1:
 						for k in [-1, 1]:
 							mb.cyl(M.bark, p + seg.r * (k * 3.4), p + seg.r * (k * 3.4) + Vector3(0, 2.6, 0), 0.12, 5)
@@ -656,7 +651,6 @@ func _build_obstacles(seg: Dictionary, mb: MB) -> void:
 						# arco di rovi: trave con la tenda di viti
 						mb.cyl(M.bark, p + seg.r * -3.6 + Vector3(0, 2.0, 0), p + seg.r * 3.6 + Vector3(0, 2.0, 0), 0.25, 8)
 						_vines(seg, mb, p, -3.0, 3.0, 1.9, 1.2, 13)
-						_card(seg, "flowers", sm, 3.3, 2.1, 0.8)
 			"block":
 				for li in 3:
 					if not (o.lanes & (1 << li)):
@@ -680,7 +674,6 @@ func _build_obstacles(seg: Dictionary, mb: MB) -> void:
 							_crate(seg, mb, p, 1.0, 0.15)
 							if rng.randf() < 0.5:
 								_crate(seg, mb, p + Vector3(0, 1.0, 0), 0.6, -0.4)
-							_card(seg, "flowers", sm, LANES[li] + 0.4, 0.95, 0.6)
 	# anelli runici
 	for rs in seg.rings:
 		var ring := MeshInstance3D.new()
@@ -860,16 +853,17 @@ func _glow(seg: Dictionary, s: float, x: float, y: float, size: Vector2, col: Co
 ## Fogliame fitto ai bordi del sentiero.
 func _edge_foliage(seg: Dictionary, y_in: float, kinds: Array, every: float, both := true) -> void:
 	var L: float = seg.len
-	var s := PAD + rng.randf_range(0.0, every)
+	# lontano dalle piazzole: alla curva il fogliame finiva davanti alla corsa, sembrava in mezzo alla strada
+	var s := PAD + 8.0 + rng.randf_range(0.0, every)
 	if seg.first:
 		s = 24.0
-	while s < L - PAD:
+	while s < L - PAD - 8.0:
 		if not _gaps_in(seg, s, 1.5):
 			for side in ([-1, 1] if both else [1]):
 				if rng.randf() < 0.75:
 					var k: String = kinds[rng.randi() % kinds.size()]
 					var h: float = {"ferns": 1.0, "flowers": 0.8, "bush": 1.0, "mushrooms": 0.9, "crystals": 1.1}[k] * rng.randf_range(0.8, 1.3)
-					_card(seg, k, s + rng.randf_range(-1.0, 1.0), side * (W * 0.5 + rng.randf_range(0.25, 0.7)), y_in, h, 0.0, 0.08, 1.0, 0.4 if k == "crystals" or k == "mushrooms" else 0.0)
+					_card(seg, k, s + rng.randf_range(-1.0, 1.0), side * (W * 0.5 + rng.randf_range(0.9, 1.5)), y_in, h, 0.0, 0.08, 1.0, 0.4 if k == "crystals" or k == "mushrooms" else 0.0)
 		s += every * rng.randf_range(0.6, 1.4)
 
 
@@ -911,6 +905,9 @@ func _build_cards(seg: Dictionary) -> void:
 				var s := rng.randf_range(30.0 if seg.first else 20.0, L - 20.0)
 				var side := -1.0 if rng.randf() < 0.5 else 1.0
 				if s < 45.0 and side == seg.avoid:
+					side = -side
+				# verso la fine, sul lato della curva, l'albero finirebbe davanti al nuovo tratto
+				if s > L - 22.0 and side == float(seg.turn):
 					side = -side
 				# alberi vicini sotto la strada rialzata, chiome all'altezza del sentiero
 				_card(seg, "tree", s, side * rng.randf_range(7.0, 16.0), rng.randf_range(-13.0, -7.0), rng.randf_range(15.0, 20.0), 0.0, 0.25)
@@ -998,10 +995,6 @@ func _build_cards(seg: Dictionary) -> void:
 				var side := -1.0 if rng.randf() < 0.5 else 1.0
 				_card(seg, "island", rng.randf_range(0, L), side * rng.randf_range(10.0, 26.0), rng.randf_range(-14.0, -4.0), rng.randf_range(5.0, 9.0), 1.0)
 			# l'isola della piazzola: alberelli, felci e fiori sopra
-			_card(seg, "bush", L - 1.0, PAD - 0.5, 0.0, 1.2)
-			_card(seg, "ferns", L + 1.5, PAD - 0.6, 0.0, 1.0)
-			_card(seg, "flowers", L - 2.0, -PAD + 0.5, 0.0, 0.8)
-			_card(seg, "tree", L + 1.5, -PAD + 0.8, -0.2, 6.0, 0.0, 0.2)
 	if seg.has("flags"):
 		for fp in seg.flags:
 			var f := MeshInstance3D.new()

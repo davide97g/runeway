@@ -266,6 +266,7 @@ func build(s: Dictionary) -> void:
 	cloak.material_override = cloak_mat
 	cloak.position = Vector3(0, 0.4, 0.13)
 	body.add_child(cloak)
+	cloak.visible = false  # niente mantello: corre libero (v. VERSIONI)
 	tail = null
 	if s.crown == "volpe":
 		tail = _pivot(body, Vector3(0, 0.08, 0.18))
@@ -507,16 +508,20 @@ func _pose(delta: float, st: String, speed: float, turn_lean: float, air_t: floa
 	var stretch_t := 0.0
 	var roll_extra := 0.0
 	var spin := 0.0
+	var twist := 0.0
 	match st:
 		"run":
-			ll = sin(p) * 1.0
-			lr = -sin(p) * 1.0
-			al = -sin(p) * 0.9
-			ar = 0.75 + sin(p) * 0.3
-			by = absf(sin(p)) * 0.07
-			tilt = -0.22
-			stretch_t = -cos(p * 2.0) * 0.06
-			head_t = 0.12
+			# corsa vera: falcata lunga, braccia che pompano opposte alle gambe, busto avanti che ruota
+			ll = sin(p) * 1.25
+			lr = -sin(p) * 1.25
+			al = -sin(p) * 1.35
+			ar = sin(p) * 1.35
+			az = 0.12
+			by = absf(sin(p)) * 0.1
+			tilt = -0.38
+			twist = sin(p) * 0.28
+			stretch_t = -cos(p * 2.0) * 0.08
+			head_t = 0.22
 		"idle":
 			ar = 0.35 + sin(t * 1.3) * 0.03
 			al = 0.08 + sin(t * 1.3 + 0.5) * 0.04
@@ -615,16 +620,18 @@ func _pose(delta: float, st: String, speed: float, turn_lean: float, air_t: floa
 	root.scale = Vector3(1.0 + sqk * 0.6, 1.0 - sqk, 1.0 + sqk * 0.6)
 	body.rotation.x = _p("tilt", tilt, rate, delta)
 	body.rotation.z = -lean * 0.3 + _p("roll", roll_extra, 4.0, delta)
+	body.rotation.y = _p("twist", twist, rate * 1.4, delta)
 	root.rotation.x = spin
 	leg_l.rotation.x = _p("ll", ll, rate * 1.4, delta)
 	leg_r.rotation.x = _p("lr", lr, rate * 1.4, delta)
-	arm_l.rotation.x = _p("al", al, rate, delta)
-	arm_r.rotation.x = _p("ar", ar, rate, delta)
+	arm_l.rotation.x = _p("al", al, rate * (1.6 if run else 1.0), delta)
+	arm_r.rotation.x = _p("ar", ar, rate * (1.6 if run else 1.0), delta)
 	arm_l.rotation.z = -_p("az", az, rate, delta)
 	arm_r.rotation.z = _p("az2", az * 0.7, rate, delta)
-	staff.rotation.x = _p("staff", -1.0 if run else -0.35, rate, delta)
+	staff.rotation.x = -arm_r.rotation.x - 0.25 if run else _p("staff", -0.35, rate, delta)
 	head.rotation.x = -body.rotation.x * 0.55 + head_lag.x
 	head.rotation.z = lean * 0.15
+	head.rotation.y = -body.rotation.y * 0.8  # lo sguardo resta sulla strada
 	hood_tip.rotation.x = tip.x
 	hood_tip.rotation.y = tip.y
 	hood_tip.rotation.z = sin(t * 5.0) * 0.15 if run else 0.0
