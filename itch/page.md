@@ -11,7 +11,7 @@ Ricetta della pagina: `../tools/itch-page-recipe.md` (Genre `Action`, embed **96
 **Title**: Runeway
 
 **Short description**
-> Corsa infinita tra rovine sospese: curve, salti e scivolate per scappare dallo Spettro dei Rovi. Un mondo di giocattoli di vinile.
+> Corsa infinita tra rovine sospese: curve, salti e scivolate per scappare dallo Spettro dei Rovi. Mondo di vinile.
 
 **Genre**: Action
 
@@ -23,7 +23,7 @@ Ricetta della pagina: `../tools/itch-page-recipe.md` (Genre `Action`, embed **96
 **Description** (HTML per l'editor di itch)
 
 ```html
-<p>Giorno N di "Videogiochi della mia infanzia": per tutto dicembre rifaccio un gioco a cui giocavo da piccolo, uno al giorno, fino a capodanno. Tutti i giochi: <a href="https://videogiochi.davideghiotto.it">videogiochi.davideghiotto.it</a></p>
+<p>Giorno 7 di "Videogiochi della mia infanzia": per tutto dicembre rifaccio un gioco a cui giocavo da piccolo, uno al giorno, fino a capodanno. Tutti i giochi: <a href="https://videogiochi.davideghiotto.it">videogiochi.davideghiotto.it</a></p>
 
 <h2>Runeway</h2>
 <p>Un piccolo apprendista mago, un cubetto di vinile con un cristallo in testa, corre su un antico sentiero sospeso nel cielo. Dietro di lui fluttua lo Spettro dei Rovi. Davanti, rune luminose, curve sul vuoto e quattro mondi che non finiscono mai.</p>
@@ -52,7 +52,7 @@ Ricetta della pagina: `../tools/itch-page-recipe.md` (Genre `Action`, embed **96
 
 <hr>
 
-<p><i>Day N of "Videogames of my childhood". Runeway is an endless runner inspired by Temple Run: a tiny vinyl-toy apprentice mage with a crystal on his head runs along ancient floating paths, turns at the corners, jumps, slides and changes lanes to escape the Bramble Wraith, collecting runes. Four looping worlds (ruined valley, windy mountain path, crystal cavern, rope bridges between floating islands), five power-ups, upgrades, seven skins and an online leaderboard. A colourful 3D world of soft vinyl toys. Italian UI, keyboard, touch and gamepad.</i></p>
+<p><i>Day 7 of "Videogames of my childhood". Runeway is an endless runner inspired by Temple Run: a tiny vinyl-toy apprentice mage with a crystal on his head runs along ancient floating paths, turns at the corners, jumps, slides and changes lanes to escape the Bramble Wraith, collecting runes. Four looping worlds (ruined valley, windy mountain path, crystal cavern, rope bridges between floating islands), five power-ups, upgrades, seven skins and an online leaderboard. A colourful 3D world of soft vinyl toys. Italian UI, keyboard, touch and gamepad.</i></p>
 ```
 
 ## Crediti degli asset
