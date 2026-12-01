@@ -7,18 +7,18 @@ extends Node3D
 
 # per bioma: cielo (alto, orizzonte, sotto), nebbia, sole, riempimento, ambiente, bagliore, piano, aria
 const LOOK := [
-	{"top": Color("7f9cff"), "hor": Color("ffd6c8"), "gnd": Color("f2b9c4"), "fog": Color("ffc8c4"), "dens": 0.0045,
-		"sun": Color("fff0dc"), "sun_e": 1.6, "fill": Color("c9b8ff"), "fill_e": 0.3, "amb": 0.26, "glow": 0.55,
-		"floor_y": -14.0, "cloud": Color("ffffff"), "lake": 0.0, "air": 0, "exp": 0.84},
-	{"top": Color("86a8ff"), "hor": Color("eae6ff"), "gnd": Color("dcd8f4"), "fog": Color("dcd6ff"), "dens": 0.0045,
-		"sun": Color("fff6e8"), "sun_e": 1.65, "fill": Color("b8c8ff"), "fill_e": 0.35, "amb": 0.28, "glow": 0.5,
-		"floor_y": -18.0, "cloud": Color("f4f6ff"), "lake": 0.0, "air": 1, "exp": 0.82},
-	{"top": Color("1e1240"), "hor": Color("4a2c74"), "gnd": Color("2a1a50"), "fog": Color("3e2868"), "dens": 0.022,
+	{"top": Color("6f8cff"), "hor": Color("ffc0b4"), "gnd": Color("f0a8bc"), "fog": Color("ffbcb8"), "dens": 0.0032,
+		"sun": Color("ffe8cc"), "sun_e": 1.7, "fill": Color("c9b8ff"), "fill_e": 0.3, "amb": 0.24, "glow": 0.55,
+		"floor_y": -14.0, "cloud": Color("fff4fa"), "lake": 0.0, "air": 0, "exp": 0.84},
+	{"top": Color("5a84ff"), "hor": Color("ffcfb8"), "gnd": Color("e0b8e0"), "fog": Color("f4c8d8"), "dens": 0.0026,
+		"sun": Color("ffd8a8"), "sun_e": 1.85, "fill": Color("a898ff"), "fill_e": 0.32, "amb": 0.22, "glow": 0.5,
+		"floor_y": -18.0, "cloud": Color("fbe8f4"), "lake": 0.0, "air": 1, "exp": 0.8},
+	{"top": Color("1e1240"), "hor": Color("4a2c74"), "gnd": Color("2a1a50"), "fog": Color("3e2868"), "dens": 0.02,
 		"sun": Color("d8c4ff"), "sun_e": 0.85, "fill": Color("60e0d0"), "fill_e": 0.45, "amb": 0.55, "glow": 0.9,
 		"floor_y": -1.42, "cloud": Color("8a70c0"), "lake": 1.0, "air": 2, "exp": 1.0},
-	{"top": Color("6fa8ff"), "hor": Color("ffe2c8"), "gnd": Color("f8d0c8"), "fog": Color("ffd8cc"), "dens": 0.004,
-		"sun": Color("fff0dc"), "sun_e": 1.6, "fill": Color("c9b8ff"), "fill_e": 0.3, "amb": 0.26, "glow": 0.55,
-		"floor_y": -30.0, "cloud": Color("fff8f4"), "lake": 0.0, "air": 3, "exp": 0.84},
+	{"top": Color("5c9cff"), "hor": Color("ffd4b8"), "gnd": Color("f4c0c4"), "fog": Color("ffccc0"), "dens": 0.003,
+		"sun": Color("ffe8cc"), "sun_e": 1.7, "fill": Color("c9b8ff"), "fill_e": 0.3, "amb": 0.24, "glow": 0.55,
+		"floor_y": -30.0, "cloud": Color("fff4f0"), "lake": 0.0, "air": 3, "exp": 0.84},
 ]
 const CLOUD_CELL := 48.0
 const CLOUD_N := 7
@@ -32,6 +32,7 @@ var cloud_mat: ShaderMaterial
 var lake: MeshInstance3D
 var air: CPUParticles3D
 var air_kind := -1
+var airs: Array = []
 var cur := 0
 var target := 0
 var blend := 1.0
@@ -62,13 +63,13 @@ func _ready() -> void:
 	env.glow_bloom = 0.0
 	env.glow_hdr_threshold = 1.2
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.35
-	env.adjustment_contrast = 1.14
+	env.adjustment_saturation = 1.45
+	env.adjustment_contrast = 1.2
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, 32, 0)
-	sun.shadow_enabled = true
+	sun.shadow_enabled = not G.args.has("noshadow")
 	sun.shadow_blur = 2.5
 	sun.shadow_bias = 0.1
 	sun.shadow_normal_bias = 2.6
@@ -96,12 +97,9 @@ func _ready() -> void:
 	lake.extra_cull_margin = 400.0
 	add_child(lake)
 	# aria e animaletti
-	air = CPUParticles3D.new()
-	air.local_coords = false
-	air.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	air.emission_box_extents = Vector3(16, 5, 16)
-	air.scale_amount_curve = Kit.pop_curve()
-	add_child(air)
+	for k in 4:
+		airs.append(_make_air(k))
+	air = airs[0]
 	warm = Node3D.new()
 	add_child(warm)
 	var q := Kit.ball(0.5, Color.WHITE, Color.WHITE, Vector3.ONE, 6, 4)
@@ -218,8 +216,8 @@ func _apply() -> void:
 	fill.light_color = look.fill
 	fill.light_energy = look.fill_e
 	cloud_mat.set_shader_parameter("albedo", look.cloud)
-	lake.visible = look.lake > 0.5
-	clouds.visible = look.lake <= 0.5
+	# lago e mare di nuvole sempre disegnati (comparire la prima volta costava ~100 ms): quello che non serve
+	# va giù, sotto la nebbia
 	if int(look.air) != air_kind:
 		_set_air(int(look.air))
 
@@ -227,62 +225,85 @@ func _apply() -> void:
 ## Aria del bioma: petali rosa (valle), neve (montagna), lucciole (caverna), foglie (ponti).
 func _set_air(k: int) -> void:
 	air_kind = k
-	var dens := 1.0 if G.quality == 1 else 0.4
+	for i in airs.size():
+		(airs[i] as CPUParticles3D).emitting = i == k or warm_n > 0
+	air = airs[k]
+
+
+## Le quattro arie esistono sempre (cambiare mesh e materiale a metà corsa faceva uno scatto).
+func _make_air(k: int) -> CPUParticles3D:
+	var a := CPUParticles3D.new()
+	a.local_coords = false
+	a.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	a.emission_box_extents = Vector3(16, 5, 16)
+	a.scale_amount_curve = Kit.pop_curve()
 	match k:
 		0:
-			air.mesh = Kit.ball(0.05, Color("ffc0d8"), Color("ff8fb8"), Vector3(1.0, 0.25, 0.7))
-			air.material_override = Kit.m({"rough": 0.5, "rim": 0.15, "fade": false})
-			air.amount = int(60 * dens)
-			air.lifetime = 6.0
-			air.direction = Vector3(0.3, -1, 0.2)
-			air.spread = 25.0
-			air.initial_velocity_min = 0.4
-			air.initial_velocity_max = 0.9
-			air.gravity = Vector3(0.2, -0.25, 0)
+			a.mesh = Kit.ball(0.05, Color("ffc0d8"), Color("ff8fb8"), Vector3(1.0, 0.25, 0.7))
+			a.material_override = Kit.m({"rough": 0.5, "rim": 0.15, "fade": false})
+			a.amount = 60
+			a.lifetime = 6.0
+			a.direction = Vector3(0.3, -1, 0.2)
+			a.spread = 25.0
+			a.initial_velocity_min = 0.4
+			a.initial_velocity_max = 0.9
+			a.gravity = Vector3(0.2, -0.25, 0)
 		1:
-			air.mesh = Kit.ball(0.05, Color.WHITE, Color("e0e8ff"), Vector3.ONE, 6, 4)
-			air.material_override = Kit.m({"rough": 0.9, "rim": 0.1, "glow": 0.3, "fade": false})
-			air.amount = int(90 * dens)
-			air.lifetime = 5.0
-			air.direction = Vector3(1, -0.6, 0.3)
-			air.spread = 20.0
-			air.initial_velocity_min = 0.8
-			air.initial_velocity_max = 1.8
-			air.gravity = Vector3(0.4, -0.5, 0)
+			a.mesh = Kit.ball(0.05, Color.WHITE, Color("e0e8ff"), Vector3.ONE, 6, 4)
+			a.material_override = Kit.m({"rough": 0.9, "rim": 0.1, "glow": 0.3, "fade": false})
+			a.amount = 90
+			a.lifetime = 5.0
+			a.direction = Vector3(1, -0.6, 0.3)
+			a.spread = 20.0
+			a.initial_velocity_min = 0.8
+			a.initial_velocity_max = 1.8
+			a.gravity = Vector3(0.4, -0.5, 0)
 		2:
-			air.mesh = Kit.ball(0.045, Color.WHITE, Color.WHITE, Vector3.ONE, 6, 4)
-			air.material_override = Fx.glow_mat(Color("d8ff8a"), 2.2)
-			air.amount = int(50 * dens)
-			air.lifetime = 5.0
-			air.direction = Vector3(0, 1, 0)
-			air.spread = 180.0
-			air.initial_velocity_min = 0.1
-			air.initial_velocity_max = 0.45
-			air.gravity = Vector3(0, 0.03, 0)
+			a.mesh = Kit.ball(0.045, Color.WHITE, Color.WHITE, Vector3.ONE, 6, 4)
+			a.material_override = Fx.glow_mat(Color("d8ff8a"), 2.2)
+			a.amount = 50
+			a.lifetime = 5.0
+			a.direction = Vector3(0, 1, 0)
+			a.spread = 180.0
+			a.initial_velocity_min = 0.1
+			a.initial_velocity_max = 0.45
+			a.gravity = Vector3(0, 0.03, 0)
 		3:
-			air.mesh = Kit.ball(0.07, Color("b8e86a"), Color("6ab83a"), Vector3(1.0, 0.2, 0.6))
-			air.material_override = Kit.m({"rough": 0.5, "rim": 0.15, "fade": false})
-			air.amount = int(40 * dens)
-			air.lifetime = 6.0
-			air.direction = Vector3(-0.4, -1, 0.2)
-			air.spread = 30.0
-			air.initial_velocity_min = 0.4
-			air.initial_velocity_max = 1.0
-			air.gravity = Vector3(-0.3, -0.3, 0)
-	air.angular_velocity_min = -180
-	air.angular_velocity_max = 180
-	air.particle_flag_rotate_y = true
-	air.emitting = true
+			a.mesh = Kit.ball(0.07, Color("b8e86a"), Color("6ab83a"), Vector3(1.0, 0.2, 0.6))
+			a.material_override = Kit.m({"rough": 0.5, "rim": 0.15, "fade": false})
+			a.amount = 40
+			a.lifetime = 6.0
+			a.direction = Vector3(-0.4, -1, 0.2)
+			a.spread = 30.0
+			a.initial_velocity_min = 0.4
+			a.initial_velocity_max = 1.0
+			a.gravity = Vector3(-0.3, -0.3, 0)
+	a.angular_velocity_min = -180
+	a.angular_velocity_max = 180
+	a.particle_flag_rotate_y = true
+	add_child(a)
+	a.emitting = true
+	return a
 
 
 func apply_quality() -> void:
 	sun.shadow_enabled = G.quality == 1
 	env.glow_enabled = G.quality == 1
 	_cloud_sea(CLOUD_N if G.quality == 1 else 5)
+	var dens := 1.0 if G.quality == 1 else 0.4
+	var base := [60, 90, 50, 40]
+	for k in airs.size():
+		(airs[k] as CPUParticles3D).amount = maxi(8, int(base[k] * dens))
 	_set_air(air_kind)
 
 
 func follow(cam: Node3D, gy: float, delta: float) -> void:
+	var t1 := Time.get_ticks_usec()
+	_follow(cam, gy, delta)
+	G.note("mondo", Time.get_ticks_usec() - t1)
+
+
+func _follow(cam: Node3D, gy: float, delta: float) -> void:
 	t += delta
 	ground_y = gy
 	if blend < 1.0:
@@ -294,14 +315,17 @@ func follow(cam: Node3D, gy: float, delta: float) -> void:
 		warm.global_position = cp - cam.global_basis.z * 2.0
 		if warm_n == 0:
 			warm.queue_free()
+			_set_air(air_kind)
 	var fy: float = gy + float(look.floor_y)
 	var drift := fmod(t * 0.6, CLOUD_CELL)
-	clouds.global_position = Vector3(snappedf(cp.x, CLOUD_CELL) + drift, fy - 2.0, snappedf(cp.z, CLOUD_CELL))
-	lake.global_position = Vector3(snappedf(cp.x, 10.0), gy - 1.42, snappedf(cp.z, 10.0))
+	var in_lake: bool = look.lake > 0.5
+	clouds.global_position = Vector3(snappedf(cp.x, CLOUD_CELL) + drift, (fy - 2.0) if not in_lake else gy - 260.0, snappedf(cp.z, CLOUD_CELL))
+	lake.global_position = Vector3(snappedf(cp.x, 10.0), gy - 1.42 if in_lake else gy - 240.0, snappedf(cp.z, 10.0))
 	var fwd := -cam.global_basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized() if fwd.length() > 0.1 else Vector3.FORWARD
-	air.global_position = cp + fwd * 12.0 + Vector3(0, 2.0 if air_kind != 2 else -0.5, 0)
+	for k in airs.size():
+		(airs[k] as CPUParticles3D).global_position = cp + fwd * 12.0 + Vector3(0, 2.0 if k != 2 else -0.5, 0)
 	_critters(cp, fwd, delta)
 
 

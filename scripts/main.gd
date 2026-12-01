@@ -23,6 +23,7 @@ var test_powers := []
 
 
 func _ready() -> void:
+	process_priority = -100
 	add_to_group("quality")
 	get_viewport().size_changed.connect(_res_scale)
 	_setup_input()
@@ -280,8 +281,26 @@ var fps_n := 0
 var fps_worst := 0.0
 
 
+var prof_last := 0
+var prof_pending := ""
+
+
 func _process(delta: float) -> void:
 	t_total += delta
+	if G.prof:
+		# main gira per primo (process_priority): qui si vede il fotogramma prima
+		var now := Time.get_ticks_usec()
+		var real := (now - prof_last) / 1000.0
+		prof_last = now
+		var rid := get_viewport().get_viewport_rid()
+		RenderingServer.viewport_set_measure_render_time(rid, true)
+		var rcpu := RenderingServer.viewport_get_measured_render_time_cpu(rid) + RenderingServer.get_frame_setup_time_cpu()
+		if prof_pending != "":
+			print(prof_pending + " | render cpu dopo %.1f ms" % rcpu)
+			prof_pending = ""
+		if real > 20.0 and t_total > 1.0:
+			prof_pending = ("LENTO %.1f ms (t %.1f, %d m, bioma %d, render cpu %.1f ms, oggetti %d): %s" % [real, t_total, int(game.dist), game.cur_biome, rcpu, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), ", ".join(G.flog)])
+		G.flog.clear()
 	if G.args.has("fps"):
 		fps_worst = maxf(fps_worst, delta)
 		fps_t += delta

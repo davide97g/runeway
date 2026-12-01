@@ -53,6 +53,7 @@ func setup(sd: int, first_biome: int) -> void:
 # Generazione
 
 func ensure(player_d: float) -> int:
+	var t1 := Time.get_ticks_usec()
 	var removed := 0
 	while gen_d < player_d + AHEAD:
 		var last: Dictionary = segs[-1]
@@ -61,12 +62,15 @@ func ensure(player_d: float) -> int:
 		var o: Vector3 = last.o + last.d * last.len
 		o.y = last.y1
 		_add_seg(o, h, rng.randf_range(55.0, 115.0), false)
+		G.ev("nuovo segmento")
 	# butta i segmenti finiti da un pezzo (ne tiene almeno 3 dietro per lo spettro)
 	while segs.size() > 4 and segs[1].d0 + segs[1].len < player_d - BEHIND:
 		var s: Dictionary = segs.pop_front()
 		removed += 1
+		G.ev("segmento via")
 		if is_instance_valid(s.node):
 			s.node.queue_free()
+	G.note("ensure", Time.get_ticks_usec() - t1)
 	return removed
 
 
@@ -258,7 +262,7 @@ func _populate(seg: Dictionary) -> void:
 # ---------------------------------------------------------------------------------------------------------
 # Costruzione a pezzi (coda di lavori) e vita
 
-const CHUNK := 20.0
+const CHUNK := 12.0
 const BUDGET_USEC := 3000
 
 # colori per bioma (03-mondi): valle, montagna, caverna, ponti
@@ -267,10 +271,10 @@ const P := [
 		"wall": Color("bd8ea6"), "wall_b": Color("74506b"), "moss": Color("a6d23a"), "moss_b": Color("5f9a2c"),
 		"bark": Color("c98a4e"), "bark_b": Color("8a5430"), "drip": Color("a6d23a"), "drip_b": Color("6fa82c"),
 		"crate": Color("ffb547"), "crate_b": Color("e07a2a"), "rock": Color("a87896"), "rock_b": Color("5e3a5a")},
-	{"tile": Color("cdbad6"), "tile_b": Color("8a7aa4"), "slab": Color("a898bc"), "slab_b": Color("665884"),
-		"wall": Color("b8a0bc"), "wall_b": Color("6a5680"), "moss": Color("ffffff"), "moss_b": Color("d8e4ff"),
-		"bark": Color("b8683e"), "bark_b": Color("7a3a20"), "drip": Color("ffffff"), "drip_b": Color("dce6ff"),
-		"crate": Color("b87ae8"), "crate_b": Color("7a3ab8"), "rock": Color("b4a0bc"), "rock_b": Color("6e5a80")},
+	{"tile": Color("c8a4d8"), "tile_b": Color("7a5a9e"), "slab": Color("9a7ab4"), "slab_b": Color("553a78"),
+		"wall": Color("a07aa8"), "wall_b": Color("4e3460"), "moss": Color("ffffff"), "moss_b": Color("d8e0ff"),
+		"bark": Color("c0643a"), "bark_b": Color("7a321c"), "drip": Color("ffffff"), "drip_b": Color("dce6ff"),
+		"crate": Color("b46ae8"), "crate_b": Color("6a2ab0"), "rock": Color("9c7094"), "rock_b": Color("4a2c52")},
 	{"tile": Color("9c80c4"), "tile_b": Color("5a3e88"), "slab": Color("6c5098"), "slab_b": Color("362660"),
 		"wall": Color("5e4a88"), "wall_b": Color("2a1e48"), "moss": Color("ff8ad8"), "moss_b": Color("c04aa0"),
 		"bark": Color("b07450"), "bark_b": Color("6a3a28"), "drip": Color("ff8ad8"), "drip_b": Color("c04aa0"),
@@ -282,7 +286,7 @@ const P := [
 ]
 const TREE_PAL := [[Color("ff8a5c"), Color("e8503a")], [Color("ffcf4a"), Color("f39a1e")], [Color("ff9ac8"), Color("e0589a")], [Color("ffb35c"), Color("f07a2a")]]
 const CRY_PAL := [[Color("ffc0f0"), Color("e05ad0")], [Color("c0e8ff"), Color("4aa0ff")], [Color("e0c8ff"), Color("9a5aff")], [Color("fff0a0"), Color("ffb030")], [Color("b8fff0"), Color("30d0c0")]]
-const FLAG_PAL := [Color("b05ae0"), Color("ff6a9a"), Color("ffa04a"), Color("4ad0c0"), Color("ffd84a")]
+const FLAG_PAL := [Color("a040e8"), Color("ff4a8a"), Color("ff8a2a"), Color("20c0b0"), Color("ffcc2a")]
 
 var jobs: Array = []        # Callable
 var player_d := 0.0         # lo aggiorna il gioco: la vita si anima solo vicino a lui
@@ -293,14 +297,18 @@ var t := 0.0
 func _process(delta: float) -> void:
 	t += delta
 	_run_jobs(BUDGET_USEC if jobs.size() < 30 else BUDGET_USEC * 2)
+	var t1 := Time.get_ticks_usec()
 	_life()
+	G.note("vita", Time.get_ticks_usec() - t1)
 
 
 func _run_jobs(budget: int) -> void:
 	var t0 := Time.get_ticks_usec()
 	while not jobs.is_empty() and Time.get_ticks_usec() - t0 < budget:
 		var j: Callable = jobs.pop_front()
+		var t1 := Time.get_ticks_usec()
 		j.call()
+		G.note("lavoro " + j.get_method(), Time.get_ticks_usec() - t1)
 
 
 ## Esegue subito i lavori in coda (al massimo n; -1 tutti).
@@ -425,7 +433,7 @@ func _job_core(seg: Dictionary) -> void:
 	_build_pickups(seg)
 
 
-## Un pezzo di 20 m: piano del sentiero, bordi, vita vicina.
+## Un pezzo di 12 m: piano del sentiero, bordi, vita vicina.
 func _job_chunk(seg: Dictionary, s0: float, s1: float, k: int) -> void:
 	if not _alive(seg):
 		return
@@ -940,7 +948,7 @@ func _build_rings(seg: Dictionary) -> void:
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Decorazioni vicine (un pezzo di 20 m alla volta)
+# Decorazioni vicine (un pezzo di 12 m alla volta)
 
 ## Lato per una cosa grande: lontano dall'inizio dove arrivava il segmento prima, e alla fine non sul lato
 ## della curva (finirebbe davanti al nuovo tratto).
@@ -1343,7 +1351,7 @@ func _far_mountain(seg: Dictionary, mg: Kit.Merge, mf: Kit.Merge, vr: RandomNumb
 		var hh := vr.randf_range(30.0, 55.0)
 		var r := hh * vr.randf_range(0.55, 0.75)
 		var base := pos(seg, s, x, -22.0)
-		mf.add(Kit.s_cone(14, 6, 0.75), Transform3D(Basis.from_scale(Vector3(r, hh, r)), base), Color("c8b8e8"), Color("8070b0"), mm)
+		mf.add(Kit.s_cone(14, 6, 0.75), Transform3D(Basis.from_scale(Vector3(r, hh, r)), base), Color("a888d8"), Color("5e4498"), mm)
 		mf.add(Kit.s_cone(14, 4, 0.75), Transform3D(Basis.from_scale(Vector3(r * 0.42, hh * 0.42, r * 0.42)), base + Vector3(0, hh * 0.585, 0)), Color("ffffff"), Color("e8eeff"), mm)
 	for k in 2:
 		var s := vr.randf_range(0, L)

@@ -71,6 +71,7 @@ var burst: CPUParticles3D
 var sparkle: CPUParticles3D
 var pops: Array = []
 var look_y := 0.0
+var warm_fx := 0
 
 # bot
 var bot := false
@@ -162,6 +163,11 @@ func _make_fx() -> void:
 	sparkle.initial_velocity_max = 3.5
 	sparkle.gravity = Vector3(0, -4, 0)
 	add_child(sparkle)
+	# aura, bolla, scia, vento e scintille si vedono per qualche fotogramma all'avvio (dietro la camera del
+	# titolo nulla si nota): così il primo potere preso non fa scatti
+	for n in [aura, bubble]:
+		n.visible = true
+	warm_fx = 10
 	var pop_mat := Kit.m({"rough": 0.2, "rim": 0.3, "glow": 0.9, "fade": false})
 	for i in 6:
 		var pm := MeshInstance3D.new()
@@ -326,6 +332,12 @@ func _try_slide() -> void:
 # Ciclo
 
 func _physics_process(delta: float) -> void:
+	var t1 := Time.get_ticks_usec()
+	_phys(delta)
+	G.note("fisica", Time.get_ticks_usec() - t1)
+
+
+func _phys(delta: float) -> void:
 	match mode:
 		"title", "shop":
 			title_t += delta
@@ -339,6 +351,25 @@ func _physics_process(delta: float) -> void:
 				_dead_step(delta)
 			world.follow(rig, track.ground_y(track.segs[seg_i], clampf(s, 0.0, track.segs[seg_i].len)), delta)
 	_pops(delta)
+	if warm_fx > 0:
+		warm_fx -= 1
+		var wp := rig.global_position - rig.global_basis.z * 3.0
+		aura.global_position = wp
+		bubble.global_position = wp
+		for c in G.POWER_ORDER:
+			Fx.glow_mat(G.POWERS[c].col, 0.6)
+			Fx.glow_mat(G.POWERS[c].col, 0.8)
+		if warm_fx == 9:
+			for c in G.POWER_ORDER:
+				_burst(wp, G.POWERS[c].col)
+			trail.emitting = true
+			trail.global_position = wp
+			wind.emitting = true
+		if warm_fx == 0:
+			aura.visible = false
+			bubble.visible = false
+			trail.emitting = false
+			wind.emitting = false
 	cam.global_transform = rig.global_transform
 
 
@@ -449,6 +480,7 @@ func _step(delta: float) -> void:
 				air = false
 				vy = 0.0
 				hero.landed()
+				G.ev("atterra")
 				Sfx.play("land", 0.35)
 	else:
 		if hole and not protected:
@@ -491,7 +523,13 @@ func _step(delta: float) -> void:
 		world.set_biome(cur_biome)
 		biomes_seen[cur_biome] = true
 		biome_changed.emit(cur_biome)
-		Sfx.music_for(cur_biome)
+		# la musica parte un attimo dopo la curva (avviarla costa ~10 ms sul web: non nello stesso fotogramma)
+		var b := cur_biome
+		get_tree().create_timer(0.3).timeout.connect(func():
+			if cur_biome == b and mode == "run":
+				var t2 := Time.get_ticks_usec()
+				Sfx.music_for(b)
+				G.note("music_for", Time.get_ticks_usec() - t2))
 	# posa
 	var st := "run"
 	if air:
@@ -559,6 +597,7 @@ func _do_turn() -> void:
 			best = li
 	lane = best
 	stats.turns += 1
+	G.ev("curva")
 	Sfx.play("turn", 0.6)
 	turn_lean = float(seg.turn) * 2.0
 
@@ -690,6 +729,7 @@ func _take_rune(seg: Dictionary, i: int) -> void:
 
 
 func _start_power(id: String, dur: float) -> void:
+	G.ev("potere " + id)
 	powers[id] = dur
 	stats.powers += 1
 	Sfx.play("power_" + id, 0.9)
@@ -700,6 +740,7 @@ func _start_power(id: String, dur: float) -> void:
 
 
 func _burst(p: Vector3, c: Color) -> void:
+	G.ev("burst")
 	burst.global_position = p
 	burst.material_override = Fx.glow_mat(c, 0.8)
 	burst.restart()

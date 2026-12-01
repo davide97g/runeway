@@ -113,7 +113,10 @@ func build(s: Dictionary) -> void:
 	glow.light_energy = 0.7
 	glow.omni_range = 3.2
 	glow.position = Vector3(0, 0.25, 0)
-	glow.visible = G.quality == 1
+	# illumina solo l'eroe (strato 2): toccare per la prima volta un tipo di oggetto nuovo costava una
+	# compilazione di shader sul web (scatti da 110-185 ms a metà corsa)
+	glow.light_cull_mask = 2
+	glow.visible = G.quality == 1 and not G.args.has("noglow")
 	crystal.add_child(glow)
 	# braccine e piedini
 	arm_l = _limb(body, Vector3(-BODY.x * 0.5 - 0.02, BODY.y * 0.48, 0), 0.075, 0.24, top, bot)
@@ -161,6 +164,15 @@ func build(s: Dictionary) -> void:
 	puff.scale_amount_curve = Kit.pop_curve()
 	puff.position = Vector3(0, 0.08, 0)
 	add_child(puff)
+	_layer(self)
+
+
+## Tutto l'eroe anche sullo strato 2, l'unico che la luce del cristallo illumina.
+func _layer(n: Node) -> void:
+	if n is VisualInstance3D:
+		(n as VisualInstance3D).layers |= 2
+	for c in n.get_children():
+		_layer(c)
 
 
 func _limb(parent: Node3D, p: Vector3, r: float, h: float, top: Color, bot: Color) -> Node3D:

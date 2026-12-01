@@ -9,10 +9,12 @@ var sounds := {}
 var players: Array = []
 var next := 0
 var last_play := {}
-var mus: Array = []      # due lettori per la dissolvenza
-var mus_cur := 0
+var mus: Array = []      # un lettore per brano: partono tutti insieme in silenzio, si cambia solo il volume
+var mus_on := false
 var mus_track := -1
+var mus_prev := -1
 var fade := 1.0
+var streams := {}        # musica caricata una volta all'avvio: caricarla al cambio di bioma costava ~65 ms
 
 
 func _ready() -> void:
@@ -21,12 +23,24 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		players.append(p)
-	for i in 2:
+	_make_sounds()
+	for path in MUSIC:
 		var m := AudioStreamPlayer.new()
 		m.volume_db = -80.0
 		add_child(m)
 		mus.append(m)
-	_make_sounds()
+		if ResourceLoader.exists(path):
+			var st: AudioStream = load(path)
+			if st is AudioStreamOggVorbis:
+				(st as AudioStreamOggVorbis).loop = true
+			streams[path] = st
+			m.stream = st
+	# sul web i suoni sono "campioni" registrati al primo play (la musica si decodifica tutta: ~60 ms):
+	# si registra tutto qui, all'avvio, non a metà corsa
+	if OS.has_feature("web"):
+		for st in streams.values() + sounds.values():
+			if not AudioServer.is_stream_registered_as_sample(st):
+				AudioServer.register_stream_as_sample(st)
 	apply_volume()
 
 
@@ -38,32 +52,31 @@ func _music_db(k: float) -> float:
 	return linear_to_db(maxf(0.0001, G.music_vol * k * 0.55))
 
 
+## Musica del bioma (4 = titolo). Sul web avviare un brano costava 30-75 ms a metà corsa: i brani partono tutti
+## alla prima chiamata (sul titolo) e da lì si sfumano soltanto i volumi.
 func music_for(idx: int) -> void:
-	if idx == mus_track:
+	if idx == mus_track or not streams.has(MUSIC[idx]):
 		return
-	if not ResourceLoader.exists(MUSIC[idx]):
-		return
+	if not mus_on:
+		mus_on = true
+		for m in mus:
+			if (m as AudioStreamPlayer).stream:
+				(m as AudioStreamPlayer).play()
+	mus_prev = mus_track
 	mus_track = idx
-	mus_cur = 1 - mus_cur
-	var p: AudioStreamPlayer = mus[mus_cur]
-	var st: AudioStream = load(MUSIC[idx])
-	if st is AudioStreamOggVorbis:
-		(st as AudioStreamOggVorbis).loop = true
-	p.stream = st
-	p.volume_db = -60.0
-	p.play()
 	fade = 0.0
 
 
 func _process(delta: float) -> void:
 	if fade < 1.0:
 		fade = minf(1.0, fade + delta / 2.0)
-	var a: AudioStreamPlayer = mus[mus_cur]
-	var b: AudioStreamPlayer = mus[1 - mus_cur]
-	a.volume_db = _music_db(fade)
-	b.volume_db = _music_db(1.0 - fade)
-	if fade >= 1.0 and b.playing:
-		b.stop()
+	for i in mus.size():
+		var k := 0.0
+		if i == mus_track:
+			k = fade
+		elif i == mus_prev:
+			k = 1.0 - fade
+		(mus[i] as AudioStreamPlayer).volume_db = _music_db(k) if k > 0.0 else -80.0
 
 
 func play(name: String, vol := 1.0) -> void:

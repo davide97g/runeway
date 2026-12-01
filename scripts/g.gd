@@ -5,6 +5,20 @@ const SAVE_PATH := "user://runeway.save"
 
 # --- Parametri ---------------------------------------------------------------------------------------------
 var args := {}
+var prof := false        # ?prof: registro dei tempi per fotogramma (main stampa i fotogrammi lenti)
+var flog: Array = []     # [cosa, microsecondi] del fotogramma in corso
+
+
+## Annota un evento del fotogramma (solo con ?prof).
+func ev(what: String) -> void:
+	if prof:
+		flog.append(what)
+
+
+## Annota quanto è costata una cosa in questo fotogramma (solo con ?prof).
+func note(what: String, usec: int) -> void:
+	if prof and usec > 300:
+		flog.append("%s %.1fms" % [what, usec / 1000.0])
 var bot := false
 var fast := false
 var muted := false
@@ -74,6 +88,7 @@ func _ready() -> void:
 	_parse_args()
 	load_save()
 	bot = args.has("bot")
+	prof = args.has("prof")
 	fast = args.has("fast")
 	muted = args.has("mute")
 	if args.has("skin"):

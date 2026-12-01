@@ -70,6 +70,7 @@ func _ready() -> void:
 	_build_options(root)
 	_build_pause(root)
 	_build_over(root)
+	_warm_fonts(root)
 	show_screen("title")
 
 
@@ -304,6 +305,8 @@ func _build_hud(root: Control) -> void:
 	power_box.position = Vector2(6, 30)
 	power_box.add_theme_constant_override("separation", 2)
 	hud.add_child(power_box)
+	for id in G.POWER_ORDER:
+		_power_row(id)
 	toast_lbl = _label("", true, CREAM, true)
 	toast_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	toast_lbl.offset_left = -200
@@ -357,34 +360,18 @@ func update_hud(g: Game, delta: float) -> void:
 	head_btn.visible = g.headstart_offer > 0.0 and G.headstarts > 0
 	if head_btn.visible:
 		head_btn.text = "Slancio! x%d [E]" % G.headstarts
-	# poteri attivi con la barra del tempo
+	# poteri attivi con la barra del tempo (righe fatte all'inizio: qui si accendono e si spengono)
 	for id in G.POWER_ORDER:
 		var on: bool = g.powers.has(id)
-		if on and not power_rows.has(id):
-			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 3)
-			row.add_child(_icon_rect(Icons.power(id), 20))
-			var bar := ProgressBar.new()
-			bar.custom_minimum_size = Vector2(50, 8)
-			bar.show_percentage = false
-			bar.max_value = 1.0
-			var fg := _box(G.POWERS[id].col, Color(0, 0, 0, 0), 0, 4)
-			fg.content_margin_top = 0
-			fg.content_margin_bottom = 0
-			var bg := _box(Color(0.35, 0.1, 0.38, 0.55), Color(1, 1, 1, 0.8), 1, 5)
-			bg.content_margin_top = 0
-			bg.content_margin_bottom = 0
-			bar.add_theme_stylebox_override("fill", fg)
-			bar.add_theme_stylebox_override("background", bg)
-			bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			row.add_child(bar)
-			power_box.add_child(row)
-			power_rows[id] = {"row": row, "bar": bar, "max": maxf(0.1, g.powers[id])}
-		elif not on and power_rows.has(id):
-			power_rows[id].row.queue_free()
-			power_rows.erase(id)
+		var pr: Dictionary = power_rows[id]
+		if on and not pr.on:
+			pr.on = true
+			pr.max = maxf(0.1, g.powers[id])
+			(pr.row as Control).visible = true
+		elif not on and pr.on:
+			pr.on = false
+			(pr.row as Control).visible = false
 		if on:
-			var pr: Dictionary = power_rows[id]
 			pr.max = maxf(pr.max, g.powers[id])
 			(pr.bar as ProgressBar).value = g.powers[id] / pr.max
 			(pr.row as Control).modulate.a = 0.4 if g.powers[id] < 1.5 and fmod(g.run_time, 0.25) < 0.12 else 1.0
@@ -402,8 +389,50 @@ func update_hud(g: Game, delta: float) -> void:
 
 func clear_powers() -> void:
 	for id in power_rows:
-		power_rows[id].row.queue_free()
-	power_rows.clear()
+		power_rows[id].on = false
+		(power_rows[id].row as Control).visible = false
+
+
+func _power_row(id: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 3)
+	row.add_child(_icon_rect(Icons.power(id), 20))
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(50, 8)
+	bar.show_percentage = false
+	bar.max_value = 1.0
+	var fg := _box(G.POWERS[id].col, Color(0, 0, 0, 0), 0, 4)
+	fg.content_margin_top = 0
+	fg.content_margin_bottom = 0
+	var bg := _box(Color(0.35, 0.1, 0.38, 0.55), Color(1, 1, 1, 0.8), 1, 5)
+	bg.content_margin_top = 0
+	bg.content_margin_bottom = 0
+	bar.add_theme_stylebox_override("fill", fg)
+	bar.add_theme_stylebox_override("background", bg)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(bar)
+	row.visible = false
+	power_box.add_child(row)
+	power_rows[id] = {"row": row, "bar": bar, "max": 1.0, "on": false}
+
+
+## Il font si rasterizza alla prima volta che serve una misura (o un contorno): tutte le lettere, a tutte le
+## misure usate, si disegnano quasi trasparenti nei primi fotogrammi, così i titoli dei biomi e i messaggi dei
+## poteri non fanno scatti a metà corsa.
+func _warm_fonts(root: Control) -> void:
+	var chars := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzàèéìòùÀÈ0123456789!?.,:;·'’()[]x+-/●○%°"
+	var box := VBoxContainer.new()
+	box.modulate.a = 0.02
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(box)
+	for sz in [SMALL, 10, NORMAL, BIG, 20, 50]:
+		for ol in [0, 3, 4, 5, 12]:
+			var l := Label.new()
+			l.text = chars
+			l.add_theme_font_size_override("font_size", sz)
+			l.add_theme_constant_override("outline_size", ol)
+			box.add_child(l)
+	get_tree().create_timer(1.5).timeout.connect(box.queue_free)
 
 
 # ---------------------------------------------------------------------------------------------------------

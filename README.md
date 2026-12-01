@@ -55,13 +55,19 @@ Godot 4.7, GDScript, export web single-threaded per itch.io.
   cose che arrivano addosso alla camera (archi, rami, muretti; non eroe e spettro).
 - **Render**: 3D alla risoluzione vera della finestra, renderer Compatibility (va sul web), MSAA 2x, ombre morbide
   del sole, nebbia, bagliore, colori più saturi (`scripts/world.gd`). L'interfaccia è disegnata su 480x270 e
-  ingrandita dallo stretch `canvas_items` (testo nitido a ogni misura). Qualità bassa (Opzioni): niente MSAA,
+  ingrandita dallo stretch `canvas_items` (testo nitido a ogni misura). Il 3D si disegna al massimo a ~2,2
+  milioni di pixel (`_res_scale` in `main.gd`): sui Retina il canvas sarebbe 7 MP.
+- **Niente scatti**: musica ed effetti registrati come campioni all'avvio; i 5 brani partono insieme sul titolo e
+  al cambio di bioma si sfumano solo i volumi (avviarne uno a metà corsa costava 30–75 ms); la luce del cristallo
+  illumina solo l'eroe (strato 2: sul resto faceva compilare shader nuovi, scatti da 110–185 ms); righe dei poteri nell'HUD fatte una volta sola, font rasterizzato a tutte le misure nei primi
+  fotogrammi, lago, nuvole e arie sempre presenti, shader speciali ed effetti dei poteri disegnati all'avvio,
+  musica del bioma avviata 0,3 s dopo la curva. Qualità bassa (Opzioni): niente MSAA,
   ombre e bagliore, 3D al 75%, meno nuvole, particelle e animaletti.
 - **Il sentiero** (`scripts/track.gd`):
   - rettilinei tra curve a 90°, solo verso nord, est e ovest, così non si sovrappone mai;
   - generato davanti al giocatore e buttato dietro; la generazione (ostacoli, rune, potenziamenti) usa solo il
     suo generatore, le decorazioni uno per pezzo;
-  - costruito a pezzi di 20 m in una coda di lavori con al massimo 3 ms per fotogramma (niente scatti); i pezzi
+  - costruito a pezzi di 12 m in una coda di lavori con al massimo 3 ms per fotogramma (niente scatti); i pezzi
     fermi diventano una mesh sola per materiale (`Kit.Merge`), le cose vive sono nodi leggeri animati solo vicino
     al giocatore (pulcini, rane, uccellini, isole che galleggiano, anelli e medaglioni che girano, schiuma).
   - Ogni ostacolo ha la stessa geometria di gioco di prima e un modello giocattolo: tronco, arco di viti,
@@ -108,6 +114,7 @@ Parametri (riga di comando dopo `--` o nell'URL web):
 - `seed=`, `biome=0..3`, `skin=`, `power=`, `start`, `test`, `runs=`
 - `quit-after=`, `shot=` + `shot-at=`, `stumble`, `freeze`, `anim=0..1`
 - `ui=wardrobe|shop|options`, `cover`, `herosheet=` (+ `skins`, `wraith`), `fps` (fps, frame peggiore, lavori in
-  coda), `quality=0..1`, `bank=`
+  coda), `prof` (stampa ogni fotogramma sopra 20 ms con i tempi di lavori, fisica, vita ed eventi), `noglow`,
+  `noshadow`, `quality=0..1`, `bank=`
 
 Storia delle versioni in `VERSIONI.md`, pagina itch in `itch/page.md`, crediti in `CREDITS.md`.
