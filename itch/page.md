@@ -39,7 +39,7 @@ Ricetta della pagina: `../tools/itch-page-recipe.md` (Genre `Action`, embed **96
 </ul>
 
 <h2>Classifica</h2>
-<p>A fine corsa il punteggio (metri + 10 per runa) va nella classifica della serie. Il nick è facoltativo (Opzioni): la classifica pubblica è anonima, il nick lo vedo solo io.</p>
+<p>A fine corsa il punteggio (metri + 10 per runa) va nella classifica della serie. Il nick è facoltativo (Opzioni) e compare in classifica.</p>
 
 <h2>Comandi</h2>
 <ul>

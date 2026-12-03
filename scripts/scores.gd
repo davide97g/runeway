@@ -1,7 +1,7 @@
 class_name Scores
 extends RefCounted
 ## Classifica della serie (come torre-hype/src/scores.ts e il-feudo): solo sul web, a ogni fine corsa.
-## Stesso id anonimo "vg-player" in localStorage degli altri giochi; punteggio = più alto è meglio.
+## Stesso id segreto "vg-player" in localStorage degli altri giochi (in classifica compare il nick); punteggio = più alto è meglio.
 
 const GAME := "runeway"
 static var _cb: JavaScriptObject

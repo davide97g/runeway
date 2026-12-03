@@ -31,7 +31,7 @@ Godot 4.7, GDScript, export web single-threaded per itch.io.
   accessorio: foglia d'acero, cappello di stelle, corona di ghiaccio, germoglio, orecchie e coda di volpe, elmo
   col pennacchio. Il cristallo in testa c'è sempre.
 - **Classifica della serie** (`scripts/scores.gd`, gioco `runeway`): sul web, a ogni fine corsa. Il nick è facoltativo
-  (Opzioni) e la classifica pubblica è anonima.
+  (Opzioni) e compare in classifica.
 - **Salvataggio** in `user://runeway.save`: rune, record, skin, potenziamenti, opzioni.
 
 ## Comandi
